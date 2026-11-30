@@ -1,0 +1,6 @@
+{
+  "name": "FLUCTUA ARENA - 相場変動ターン制バトル",
+  "description": "毎ターン変動する相場を読み切り、100ポイント・10ターンでビルドを組んで戦う2〜4人ローカル対戦ターン制バトルゲーム。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

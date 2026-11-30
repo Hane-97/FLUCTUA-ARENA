@@ -1,0 +1,2113 @@
+import { CATALOG } from '../data/catalog';
+import {
+  AcquiredActiveSkill,
+  BattleLogEntry,
+  FloatingFeedback,
+  PlayerState,
+} from '../types/game';
+
+export function hasNoHealPassive(player: PlayerState): boolean {
+  return player.passiveSkills.some((p) => p.passiveId === 'berserk_oath');
+}
+
+export function hasNoBuffPassive(player: PlayerState): boolean {
+  return player.passiveSkills.some((p) => p.passiveId === 'arcane_solitude');
+}
+
+export function getEffectiveSpd(player: PlayerState): number {
+  const firstStrike = player.passiveSkills.find(
+    (p) => p.passiveId === 'first_strike'
+  );
+  const arcaneTurbine = player.passiveSkills.find(
+    (p) => p.passiveId === 'arcane_turbine'
+  );
+  const turbineSpdBonus = arcaneTurbine
+    ? Math.round(player.stats.MAG * (arcaneTurbine.acquiredValue / 100))
+    : 0;
+  const warCrySpd = player.warCryTurns > 0 ? 10 : 0;
+  const accelSpd = player.accelTurns > 0 ? player.accelSpd : 0;
+  const retSpd = player.retaliationSpdTurns > 0 ? player.retaliationSpdVal : 0;
+  const slowPenalty = player.slowTurns > 0 ? player.slowSpd : 0;
+  let spd =
+    player.stats.SPD +
+    (firstStrike ? firstStrike.acquiredValue : 0) +
+    turbineSpdBonus +
+    warCrySpd +
+    accelSpd +
+    retSpd -
+    slowPenalty;
+
+  const glassGale = player.passiveSkills.find(
+    (p) => p.passiveId === 'glass_gale'
+  );
+  if (glassGale) {
+    spd *= glassGale.acquiredValue;
+  }
+  const heavyFortress = player.passiveSkills.find(
+    (p) => p.passiveId === 'heavy_fortress'
+  );
+  if (heavyFortress) {
+    spd *= 0.5;
+  }
+  return Math.max(0, Math.round(spd));
+}
+
+export function getEffectiveDef(player: PlayerState): number {
+  if (player.passiveSkills.some((p) => p.passiveId === 'glass_gale')) {
+    return 0;
+  }
+  const martialFortitude = player.passiveSkills.find(
+    (p) => p.passiveId === 'martial_fortitude'
+  );
+  const martialDefBonus = martialFortitude
+    ? Math.round(player.stats.ATK * (martialFortitude.acquiredValue / 100))
+    : 0;
+  const base = Math.max(0, player.stats.DEF + martialDefBonus - player.defReduction);
+  const guardBonus = player.ironGuardTurns > 0 ? player.ironGuardDef : 0;
+  const reactiveBonus =
+    player.reactiveArmorTurns > 0 ? player.reactiveArmorDef : 0;
+  let total = base + guardBonus + reactiveBonus;
+  if (player.recklessTurns > 0) {
+    total = Math.floor(total * 0.5);
+  }
+  const heavyFortress = player.passiveSkills.find(
+    (p) => p.passiveId === 'heavy_fortress'
+  );
+  if (heavyFortress) {
+    total = Math.max(0, Math.round(total * heavyFortress.acquiredValue));
+  }
+  return total;
+}
+
+export function getEffectiveAvd(player: PlayerState): number {
+  if (player.passiveSkills.some((p) => p.passiveId === 'heavy_fortress')) {
+    return 0;
+  }
+  const guardBonus = player.ironGuardTurns > 0 ? 15 : 0;
+  const accelBonus = player.accelTurns > 0 ? player.accelAvd : 0;
+  const slowPenalty = player.slowTurns > 0 ? 15 : 0;
+  const velocityEvade = player.passiveSkills.find(
+    (p) => p.passiveId === 'velocity_evade'
+  );
+  const velocityBonus = velocityEvade
+    ? Math.round(getEffectiveSpd(player) * (velocityEvade.acquiredValue / 100))
+    : 0;
+  return Math.min(
+    100,
+    Math.max(
+      0,
+      player.stats.AVD + guardBonus + accelBonus + velocityBonus - slowPenalty
+    )
+  );
+}
+
+export function getEffectiveAtk(player: PlayerState): number {
+  const titanMight = player.passiveSkills.find(
+    (p) => p.passiveId === 'titan_might'
+  );
+  const titanBonus = titanMight
+    ? Math.round(player.maxHp * (titanMight.acquiredValue / 100))
+    : 0;
+  const martialFortitude = player.passiveSkills.find(
+    (p) => p.passiveId === 'martial_fortitude'
+  );
+  const martialAtkBonus = martialFortitude
+    ? Math.round(player.stats.DEF * (martialFortitude.acquiredValue / 100))
+    : 0;
+
+  const base =
+    player.stats.ATK + player.battleAtkBonus + titanBonus + martialAtkBonus;
+  let val = base;
+  if (player.warCryTurns > 0) {
+    val = Math.round(val * (1 + player.warCryPct / 100));
+  }
+  if (player.weakenTurns > 0) {
+    val = Math.round(val * 0.7);
+  }
+  const berserkOath = player.passiveSkills.find(
+    (p) => p.passiveId === 'berserk_oath'
+  );
+  if (berserkOath) {
+    val = Math.max(0, Math.round(val * berserkOath.acquiredValue));
+  }
+  return val;
+}
+
+export function getEffectiveMag(player: PlayerState): number {
+  const manaCycle = player.passiveSkills.find(
+    (p) => p.passiveId === 'mana_cycle'
+  );
+  const mcBonus = manaCycle ? Math.round(manaCycle.acquiredValue * 0.4) : 0;
+  const titanMight = player.passiveSkills.find(
+    (p) => p.passiveId === 'titan_might'
+  );
+  const titanBonus = titanMight
+    ? Math.round(player.maxHp * (titanMight.acquiredValue / 100))
+    : 0;
+  const arcaneTurbine = player.passiveSkills.find(
+    (p) => p.passiveId === 'arcane_turbine'
+  );
+  const turbineMagBonus = arcaneTurbine
+    ? Math.round(player.stats.SPD * (arcaneTurbine.acquiredValue / 200))
+    : 0;
+
+  let val =
+    player.stats.MAG +
+    mcBonus +
+    titanBonus +
+    turbineMagBonus +
+    player.battleMagBonus;
+  if (player.warCryTurns > 0) {
+    val = Math.round(val * (1 + player.warCryPct / 100));
+  }
+  if (player.weakenTurns > 0) {
+    val = Math.round(val * 0.7);
+  }
+  const arcaneSolitude = player.passiveSkills.find(
+    (p) => p.passiveId === 'arcane_solitude'
+  );
+  if (arcaneSolitude) {
+    val = Math.max(0, Math.round(val * arcaneSolitude.acquiredValue));
+  }
+  return val;
+}
+
+/**
+ * SPD降順で行動順を決定（同値のみランダム）
+ */
+export function buildRoundTurnOrder(players: PlayerState[]): number[] {
+  const living = players.filter((p) => p.alive);
+  const withTieBreaker = living.map((p) => ({
+    id: p.id,
+    spd: getEffectiveSpd(p),
+    tie: Math.random(),
+  }));
+
+  withTieBreaker.sort((a, b) => {
+    if (b.spd !== a.spd) return b.spd - a.spd;
+    return a.tie - b.tie;
+  });
+
+  return withTieBreaker.map((x) => x.id);
+}
+
+function reduceCooldownsByOne(
+  player: PlayerState,
+  skipSkillId?: string
+): AcquiredActiveSkill[] {
+  return player.activeSkills.map((s) => {
+    if (skipSkillId && s.itemId === skipSkillId) return s;
+    if (s.remainingCooldown > 0) {
+      return { ...s, remainingCooldown: s.remainingCooldown - 1 };
+    }
+    return s;
+  });
+}
+
+function triggerManaCycle(
+  player: PlayerState,
+  skipSkillId?: string
+): { player: PlayerState; triggered: boolean } {
+  const hasManaCycle = player.passiveSkills.some(
+    (p) => p.passiveId === 'mana_cycle'
+  );
+  if (!hasManaCycle || player.manaCycleUsedThisTurn) {
+    return { player, triggered: false };
+  }
+  const anyCooling = player.activeSkills.some(
+    (s) => s.itemId !== skipSkillId && s.remainingCooldown > 0
+  );
+  if (!anyCooling) {
+    return { player, triggered: false };
+  }
+  return {
+    player: {
+      ...player,
+      manaCycleUsedThisTurn: true,
+      activeSkills: reduceCooldownsByOne(player, skipSkillId),
+    },
+    triggered: true,
+  };
+}
+
+let logSeq = 0;
+function makeLog(
+  round: number,
+  message: string,
+  tone: BattleLogEntry['tone'],
+  actor?: PlayerState
+): BattleLogEntry {
+  logSeq += 1;
+  return {
+    id: `log_${round}_${logSeq}_${Date.now()}`,
+    round,
+    actorId: actor?.id,
+    actorName: actor?.name,
+    actorColorHex: actor?.color.hex,
+    message,
+    tone,
+  };
+}
+
+function makeFeedback(
+  playerId: number,
+  text: string,
+  tone: FloatingFeedback['tone']
+): FloatingFeedback {
+  logSeq += 1;
+  return {
+    id: `fb_${playerId}_${logSeq}_${Date.now()}`,
+    playerId,
+    text,
+    tone,
+  };
+}
+
+export interface TurnStartOutcome {
+  players: PlayerState[];
+  logs: BattleLogEntry[];
+  feedbacks: FloatingFeedback[];
+  actorStillAlive: boolean;
+}
+
+/**
+ * 手番開始時の処理：毒・再生・バフ/デバフ持続ターン更新
+ */
+export function processTurnStart(
+  players: PlayerState[],
+  actorId: number,
+  round: number
+): TurnStartOutcome {
+  const logs: BattleLogEntry[] = [];
+  const feedbacks: FloatingFeedback[] = [];
+  let actorStillAlive = true;
+
+  const updated = players.map((p) => {
+    if (p.id !== actorId || !p.alive) return p;
+
+    const next: PlayerState = {
+      ...p,
+      manaCycleUsedThisTurn: false,
+      ironGuardTurns: Math.max(0, p.ironGuardTurns - 1),
+      warCryTurns: Math.max(0, p.warCryTurns - 1),
+      accelTurns: Math.max(0, p.accelTurns - 1),
+      reflectBarrierTurns: Math.max(0, p.reflectBarrierTurns - 1),
+      echoStanceTurns: Math.max(0, p.echoStanceTurns - 1),
+      recklessTurns: Math.max(0, p.recklessTurns - 1),
+      weakenTurns: Math.max(0, p.weakenTurns - 1),
+      slowTurns: Math.max(0, p.slowTurns - 1),
+      vulnerableTurns: Math.max(0, p.vulnerableTurns - 1),
+      reactiveArmorTurns: Math.max(0, p.reactiveArmorTurns - 1),
+      retaliationSpdTurns: Math.max(0, p.retaliationSpdTurns - 1),
+    };
+
+    if (next.ironGuardTurns === 0 && p.ironGuardTurns > 0) {
+      next.ironGuardDef = 0;
+      logs.push(
+        makeLog(round, `${next.name} のアイアンガード効果が切れた。`, 'buff', next)
+      );
+    }
+    if (next.warCryTurns === 0 && p.warCryTurns > 0) {
+      next.warCryPct = 0;
+      logs.push(
+        makeLog(round, `${next.name} のウォークライ効果が切れた。`, 'buff', next)
+      );
+    }
+    if (next.accelTurns === 0 && p.accelTurns > 0) {
+      next.accelSpd = 0;
+      next.accelAvd = 0;
+      logs.push(
+        makeLog(round, `${next.name} のアクセラレーション効果が切れた。`, 'buff', next)
+      );
+    }
+    if (next.reflectBarrierTurns === 0 && p.reflectBarrierTurns > 0) {
+      next.reflectBarrierPct = 0;
+      logs.push(
+        makeLog(round, `${next.name} のリフレクトバリア効果が切れた。`, 'buff', next)
+      );
+    }
+    if (next.echoStanceTurns === 0 && p.echoStanceTurns > 0) {
+      next.echoStancePct = 0;
+      logs.push(
+        makeLog(round, `${next.name} の鏡像の陣効果が切れた。`, 'buff', next)
+      );
+    }
+    if (next.slowTurns === 0) {
+      next.slowSpd = 0;
+    }
+    if (next.vulnerableTurns === 0) {
+      next.vulnerablePct = 0;
+    }
+    if (next.reactiveArmorTurns === 0) {
+      next.reactiveArmorDef = 0;
+    }
+    if (next.retaliationSpdTurns === 0) {
+      next.retaliationSpdVal = 0;
+    }
+
+    // 毒ダメージ（DEF無視・回避不可、重厚なる城壁で半減）
+    if (next.poisonTurns > 0) {
+      const hasBulwark = next.passiveSkills.some(
+        (pas) => pas.passiveId === 'bulwark_convert'
+      );
+      const dmg =
+        next.poisonDamage > 0 && hasBulwark
+          ? Math.max(1, Math.round(next.poisonDamage * 0.5))
+          : next.poisonDamage;
+      next.hp = Math.max(0, next.hp - dmg);
+      next.poisonTurns -= 1;
+      if (dmg > 0) {
+        feedbacks.push(makeFeedback(next.id, `毒 -${dmg}`, 'damage'));
+        logs.push(
+          makeLog(
+            round,
+            `${next.name} は毒により ${dmg} ダメージを受けた（残り${next.poisonTurns}ターン）。`,
+            'damage',
+            next
+          )
+        );
+      }
+      if (next.hp <= 0) {
+        next.alive = false;
+        actorStillAlive = false;
+        feedbacks.push(makeFeedback(next.id, '戦闘不能', 'ko'));
+        logs.push(
+          makeLog(round, `${next.name} は毒で倒れた！`, 'ko', next)
+        );
+        return next;
+      }
+    }
+
+    // パッシブ：再生の息吹
+    const regen = next.passiveSkills.find(
+      (pas) => pas.passiveId === 'regeneration'
+    );
+    if (
+      regen &&
+      regen.acquiredValue > 0 &&
+      next.hp < next.maxHp &&
+      !hasNoHealPassive(next)
+    ) {
+      const healAmount = Math.min(regen.acquiredValue, next.maxHp - next.hp);
+      if (healAmount > 0) {
+        next.hp += healAmount;
+        feedbacks.push(makeFeedback(next.id, `+${healAmount}`, 'heal'));
+        logs.push(
+          makeLog(
+            round,
+            `${next.name} は再生の息吹で HP を ${healAmount} 回復した。`,
+            'heal',
+            next
+          )
+        );
+      }
+    }
+
+    return next;
+  });
+
+  return { players: updated, logs, feedbacks, actorStillAlive };
+}
+
+export interface SkillExecutionOutcome {
+  players: PlayerState[];
+  logs: BattleLogEntry[];
+  feedbacks: FloatingFeedback[];
+  hitOccurred: boolean;
+  missOccurred: boolean;
+  healOccurred: boolean;
+  buffOccurred: boolean;
+}
+
+/**
+ * アクティブスキル発動（または待機）の解決
+ */
+export function executeSkillAction(
+  players: PlayerState[],
+  actorId: number,
+  skillId: string | null,
+  targetId: number | null,
+  round: number
+): SkillExecutionOutcome {
+  const logs: BattleLogEntry[] = [];
+  const feedbacks: FloatingFeedback[] = [];
+  let working = players.map((p) => ({
+    ...p,
+    activeSkills: p.activeSkills.map((s) => ({ ...s })),
+  }));
+
+  const actorIndex = working.findIndex((p) => p.id === actorId);
+  if (actorIndex === -1) {
+    return {
+      players: working,
+      logs,
+      feedbacks,
+      hitOccurred: false,
+      missOccurred: false,
+      healOccurred: false,
+      buffOccurred: false,
+    };
+  }
+
+  let actor = working[actorIndex];
+
+  // 待機
+  if (!skillId) {
+    actor.activeSkills = reduceCooldownsByOne(actor);
+    working[actorIndex] = actor;
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} は発動できるスキルがなく待機した。`,
+        'neutral',
+        actor
+      )
+    );
+    return {
+      players: working,
+      logs,
+      feedbacks,
+      hitOccurred: false,
+      missOccurred: false,
+      healOccurred: false,
+      buffOccurred: false,
+    };
+  }
+
+  const ownedSkill = actor.activeSkills.find((s) => s.itemId === skillId);
+  if (!ownedSkill) {
+    return {
+      players: working,
+      logs,
+      feedbacks,
+      hitOccurred: false,
+      missOccurred: false,
+      healOccurred: false,
+      buffOccurred: false,
+    };
+  }
+
+  let hitOccurred = false;
+  let missOccurred = false;
+  let healOccurred = false;
+  let buffOccurred = false;
+
+  const finalizeActorSkills = (
+    targetActor: PlayerState,
+    usedItemId: string,
+    appliedCooldown: number,
+    chargeGainPct: number
+  ): PlayerState => {
+    const newlyChargedNames: string[] = [];
+    const chargeUpdates: string[] = [];
+    const updatedSkills = reduceCooldownsByOne(targetActor, usedItemId).map((s) => {
+      if (s.itemId === usedItemId) {
+        return {
+          ...s,
+          remainingCooldown: appliedCooldown,
+          currentEnergy: s.maxEnergy ? 0 : s.currentEnergy,
+        };
+      }
+      if (s.maxEnergy && s.maxEnergy > 0 && chargeGainPct > 0) {
+        const prevE = s.currentEnergy ?? 0;
+        if (prevE < s.maxEnergy) {
+          const nextE = Math.min(s.maxEnergy, prevE + chargeGainPct);
+          if (nextE >= s.maxEnergy) {
+            newlyChargedNames.push(s.name);
+          } else {
+            chargeUpdates.push(`${s.name} (${nextE}%)`);
+          }
+          return { ...s, currentEnergy: nextE };
+        }
+      }
+      return s;
+    });
+
+    if (chargeUpdates.length > 0) {
+      logs.push(
+        makeLog(
+          round,
+          `${targetActor.name} のチャージ進行：${chargeUpdates.join('・')}`,
+          'neutral',
+          targetActor
+        )
+      );
+    }
+
+    for (const sName of newlyChargedNames) {
+      feedbacks.push(makeFeedback(targetActor.id, `${sName} 準備完了!`, 'buff'));
+      logs.push(
+        makeLog(
+          round,
+          `${targetActor.name} の「${sName}」のエネルギーが100%に達し、発動可能になった！`,
+          'buff',
+          targetActor
+        )
+      );
+    }
+
+    return { ...targetActor, activeSkills: updatedSkills };
+  };
+
+  let skill = ownedSkill;
+  let resolvedTargetId = targetId;
+
+  if (ownedSkill.effectTag === 'pandora_roulette') {
+    if (ownedSkill.acquiredValue <= 0) {
+      logs.push(
+        makeLog(
+          round,
+          `${actor.name} の ${ownedSkill.name}！ しかし出力0%のため不発に終わった！`,
+          'neutral',
+          actor
+        )
+      );
+      actor = finalizeActorSkills(
+        actor,
+        ownedSkill.itemId,
+        ownedSkill.cooldown,
+        ownedSkill.energyChargePct ?? 18
+      );
+      working[actorIndex] = actor;
+      return {
+        players: working,
+        logs,
+        feedbacks,
+        hitOccurred,
+        missOccurred,
+        healOccurred,
+        buffOccurred,
+      };
+    }
+
+    const pool = CATALOG.filter(
+      (c) =>
+        c.category === 'active' &&
+        c.id !== ownedSkill.itemId &&
+        c.skillCategory &&
+        c.targetType
+    );
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    const scaledValue = Math.round(
+      picked.baseValue * (ownedSkill.acquiredValue / 100)
+    );
+    const scaledSecondaryValue =
+      picked.secondaryBaseValue !== undefined
+        ? Math.min(
+            90,
+            Math.round(picked.secondaryBaseValue * (ownedSkill.acquiredValue / 100))
+          )
+        : undefined;
+    const livingEnemies = working.filter((p) => p.id !== actor.id && p.alive);
+
+    if (picked.targetType === 'single' && livingEnemies.length > 0) {
+      resolvedTargetId =
+        livingEnemies[Math.floor(Math.random() * livingEnemies.length)].id;
+    } else {
+      resolvedTargetId = null;
+    }
+
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} の ${ownedSkill.name}（出力${ownedSkill.acquiredValue}%）→ 【${picked.name}】（効果値 ${scaledValue}${
+          scaledSecondaryValue !== undefined ? ` / 継続 ${scaledSecondaryValue}%` : ''
+        }）が飛び出した！`,
+        'buff',
+        actor
+      )
+    );
+
+    skill = {
+      itemId: ownedSkill.itemId,
+      name: picked.name,
+      skillCategory: picked.skillCategory!,
+      scalingStat: picked.scalingStat,
+      acquiredValue: scaledValue,
+      acquiredSecondaryValue: scaledSecondaryValue,
+      cooldown: ownedSkill.cooldown,
+      remainingCooldown: ownedSkill.remainingCooldown,
+      energyChargePct: picked.energyChargePct ?? ownedSkill.energyChargePct,
+      targetType: picked.targetType!,
+      hitCount: picked.hitCount ?? 1,
+      sureHit: picked.sureHit,
+      ignoreDef: picked.ignoreDef,
+      armorPiercePct: picked.armorPiercePct,
+      statScale: picked.statScale,
+      flatBonus: picked.flatBonus,
+      varianceRange: picked.varianceRange,
+      executeScaling: picked.executeScaling,
+      effectTag: picked.effectTag,
+      traitLabel: picked.traitLabel,
+      description: picked.description,
+    };
+  }
+
+  // 自身の回復・バフスキル
+  if (skill.targetType === 'self') {
+    const noHeal = hasNoHealPassive(actor);
+    const noBuff = hasNoBuffPassive(actor);
+
+    if (skill.effectTag === 'heal') {
+      if (noHeal) {
+        feedbacks.push(makeFeedback(actor.id, '回復不可', 'miss'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ しかし回復不可効果によりHPを回復できなかった！`,
+            'neutral',
+            actor
+          )
+        );
+      } else {
+        const rawHeal =
+          skill.acquiredValue + Math.round(getEffectiveMag(actor) * 1.5);
+        const actualHeal = Math.min(rawHeal, actor.maxHp - actor.hp);
+        actor.hp += actualHeal;
+        healOccurred = true;
+        feedbacks.push(makeFeedback(actor.id, `+${actualHeal} HP`, 'heal'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ HPが ${actualHeal} 回復した。`,
+            'heal',
+            actor
+          )
+        );
+        if (actualHeal > 0) {
+          const mc = triggerManaCycle(actor, skill.itemId);
+          actor = mc.player;
+          if (mc.triggered) {
+            logs.push(
+              makeLog(
+                round,
+                `${actor.name} の魔力循環が発動し、待機中スキルのCTが1短縮された！`,
+                'buff',
+                actor
+              )
+            );
+          }
+        }
+      }
+    } else if (skill.effectTag === 'iron_guard') {
+      if (noBuff) {
+        feedbacks.push(makeFeedback(actor.id, 'バフ無効', 'miss'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ しかしバフ無効効果により発動しなかった！`,
+            'neutral',
+            actor
+          )
+        );
+      } else {
+        actor.ironGuardTurns = 2;
+        actor.ironGuardDef = skill.acquiredValue;
+        buffOccurred = true;
+        feedbacks.push(
+          makeFeedback(actor.id, `DEF+${skill.acquiredValue}`, 'buff')
+        );
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ 2ターン DEF+${skill.acquiredValue}・AVD+15%。`,
+            'buff',
+            actor
+          )
+        );
+      }
+    } else if (skill.effectTag === 'war_cry') {
+      if (noBuff) {
+        feedbacks.push(makeFeedback(actor.id, 'バフ無効', 'miss'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ しかしバフ無効効果により発動しなかった！`,
+            'neutral',
+            actor
+          )
+        );
+      } else {
+        actor.warCryTurns = 2;
+        actor.warCryPct = skill.acquiredValue;
+        buffOccurred = true;
+        feedbacks.push(
+          makeFeedback(actor.id, `ATK/MAG+${skill.acquiredValue}%`, 'buff')
+        );
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ 2ターン ATK・MAG+${skill.acquiredValue}%、SPD+10！`,
+            'buff',
+            actor
+          )
+        );
+      }
+    } else if (skill.effectTag === 'acceleration') {
+      if (noBuff) {
+        feedbacks.push(makeFeedback(actor.id, 'バフ無効', 'miss'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ しかしバフ無効効果により発動しなかった！`,
+            'neutral',
+            actor
+          )
+        );
+      } else {
+        const avdGain = Math.round(skill.acquiredValue * 0.6);
+        actor.accelTurns = 2;
+        actor.accelSpd = skill.acquiredValue;
+        actor.accelAvd = avdGain;
+        buffOccurred = true;
+        feedbacks.push(
+          makeFeedback(actor.id, `SPD+${skill.acquiredValue}`, 'buff')
+        );
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ 2ターン SPD+${skill.acquiredValue}・AVD+${avdGain}%！`,
+            'buff',
+            actor
+          )
+        );
+      }
+    } else if (skill.effectTag === 'reflect_barrier') {
+      if (noBuff) {
+        feedbacks.push(makeFeedback(actor.id, 'バフ無効', 'miss'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ しかしバフ無効効果により発動しなかった！`,
+            'neutral',
+            actor
+          )
+        );
+      } else {
+        actor.reflectBarrierTurns = 2;
+        actor.reflectBarrierPct = skill.acquiredValue;
+        buffOccurred = true;
+        feedbacks.push(
+          makeFeedback(actor.id, `反射${skill.acquiredValue}%`, 'buff')
+        );
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ 2ターン 被ダメージの${skill.acquiredValue}%を反射！`,
+            'buff',
+            actor
+          )
+        );
+      }
+    } else if (skill.effectTag === 'echo_stance') {
+      if (noBuff) {
+        feedbacks.push(makeFeedback(actor.id, 'バフ無効', 'miss'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ しかしバフ無効効果により発動しなかった！`,
+            'neutral',
+            actor
+          )
+        );
+      } else {
+        actor.echoStanceTurns = 2;
+        actor.echoStancePct = skill.acquiredValue;
+        buffOccurred = true;
+        feedbacks.push(
+          makeFeedback(actor.id, `多段化 ${skill.acquiredValue}%`, 'buff')
+        );
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ 2ターン 全攻撃が+1回化＆1撃威力${skill.acquiredValue}%！`,
+            'buff',
+            actor
+          )
+        );
+      }
+    } else if (skill.effectTag === 'chrono_reset') {
+      const rawHeal = noHeal
+        ? 0
+        : skill.acquiredValue + Math.round(getEffectiveMag(actor) * 1.5);
+      const actualHeal = noHeal ? 0 : Math.min(rawHeal, actor.maxHp - actor.hp);
+      actor.hp += actualHeal;
+      if (actualHeal > 0) healOccurred = true;
+      buffOccurred = true;
+
+      actor.activeSkills = actor.activeSkills.map((s) =>
+        s.itemId === skill.itemId ? s : { ...s, remainingCooldown: 0 }
+      );
+      if (!noBuff) {
+        actor.accelTurns = Math.max(actor.accelTurns, 2);
+        actor.accelSpd = Math.max(actor.accelSpd, 30);
+        actor.accelAvd = Math.max(actor.accelAvd, 20);
+      }
+
+      feedbacks.push(
+        makeFeedback(
+          actor.id,
+          noHeal ? '全CT0' : `全CT0/+${actualHeal}HP`,
+          noHeal ? 'buff' : 'heal'
+        )
+      );
+      logs.push(
+        makeLog(
+          round,
+          `${actor.name} の ${skill.name}！ ${
+            noHeal ? '回復不可のため回復なし＆' : `HP+${actualHeal}回復＆`
+          }他全スキルのCTを0にリセット${
+            noBuff ? '（バフ無効のため加速効果なし）' : '＆2T SPD+30・AVD+20%！'
+          }`,
+          noHeal ? 'buff' : 'heal',
+          actor
+        )
+      );
+      if (actualHeal > 0) {
+        const mc = triggerManaCycle(actor, skill.itemId);
+        actor = mc.player;
+      }
+    } else if (skill.effectTag === 'vital_surge') {
+      if (noHeal) {
+        feedbacks.push(makeFeedback(actor.id, '回復不可', 'miss'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ しかし回復不可効果によりHPを回復できなかった！`,
+            'neutral',
+            actor
+          )
+        );
+      } else {
+        const rawHeal =
+          Math.round(actor.maxHp * (skill.acquiredValue / 100)) +
+          getEffectiveDef(actor) * 2;
+        const actualHeal = Math.min(rawHeal, actor.maxHp - actor.hp);
+        actor.hp += actualHeal;
+        healOccurred = true;
+        feedbacks.push(makeFeedback(actor.id, `+${actualHeal} HP`, 'heal'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の ${skill.name}！ HPが ${actualHeal} 回復した。`,
+            'heal',
+            actor
+          )
+        );
+        if (actualHeal > 0) {
+          const mc = triggerManaCycle(actor, skill.itemId);
+          actor = mc.player;
+          if (mc.triggered) {
+            logs.push(
+              makeLog(
+                round,
+                `${actor.name} の魔力循環が発動し、待機中スキルのCTが1短縮された！`,
+                'buff',
+                actor
+              )
+            );
+          }
+        }
+      }
+    }
+
+    actor = finalizeActorSkills(
+      actor,
+      skill.itemId,
+      skill.cooldown,
+      skill.energyChargePct ?? 0
+    );
+    working[actorIndex] = actor;
+
+    return {
+      players: working,
+      logs,
+      feedbacks,
+      hitOccurred,
+      missOccurred,
+      healOccurred,
+      buffOccurred,
+    };
+  }
+
+  // 代償：発動前コスト（ソウルバースト：現在HPの10%）
+  if (skill.effectTag === 'soul_cost' && actor.hp > 1) {
+    const costHp = Math.min(actor.hp - 1, Math.floor(actor.hp * 0.1));
+    if (costHp > 0) {
+      actor.hp -= costHp;
+      feedbacks.push(makeFeedback(actor.id, `代償 -${costHp}`, 'damage'));
+      logs.push(
+        makeLog(
+          round,
+          `${actor.name} はソウルバーストの代償として HP を ${costHp} 消費した。`,
+          'neutral',
+          actor
+        )
+      );
+    }
+  }
+
+  // 攻撃倍率の計算（発動時点）
+  // getEffectiveAtk/Mag/Def/Spd/Avd は最終補正を反映している
+  const getSkillStatFactor = (): number => {
+    const atk = getEffectiveAtk(actor);
+    const mag = getEffectiveMag(actor);
+    const def = getEffectiveDef(actor);
+    const spd = getEffectiveSpd(actor);
+    const avd = getEffectiveAvd(actor);
+
+    let baseFactor = 1;
+    switch (skill.scalingStat) {
+      case 'DEF':
+        baseFactor = 1 + def / 24;
+        break;
+      case 'SPD':
+        baseFactor = 1 + spd / 26;
+        break;
+      case 'AVD':
+        baseFactor = 1 + avd / 18;
+        break;
+      case 'MAX_HP':
+        baseFactor = Math.max(0.5, 1 + (actor.maxHp - 500) / 850);
+        break;
+      case 'ATK_SPD':
+        baseFactor = Math.max(0.4, 1 + (atk - 10 + spd * 0.45) / 18);
+        break;
+      case 'ATK_DEF':
+        baseFactor = Math.max(0.4, 1 + (atk - 10 + def * 0.65) / 18);
+        break;
+      case 'MAG_AVD':
+        baseFactor = Math.max(0.4, 1 + (mag - 10 + avd * 0.55) / 18);
+        break;
+      case 'ATK':
+        baseFactor = atk >= 10 ? 1 + (atk - 10) / 18 : atk / 10;
+        break;
+      case 'MAG':
+        baseFactor = mag >= 10 ? 1 + (mag - 10) / 18 : mag / 10;
+        break;
+      default: {
+        const primary = skill.skillCategory === 'physical' ? atk : mag;
+        baseFactor = primary >= 10 ? 1 + (primary - 10) / 18 : primary / 10;
+        break;
+      }
+    }
+
+    const scale = skill.statScale ?? 1;
+    return Math.max(0.4, 1 + (baseFactor - 1) * scale);
+  };
+  const statFactor = getSkillStatFactor();
+
+  let dmgMultiplier = 1;
+  const desperation = actor.passiveSkills.find(
+    (p) => p.passiveId === 'desperation'
+  );
+  if (desperation && actor.hp <= actor.maxHp * 0.5) {
+    dmgMultiplier += desperation.acquiredValue / 100;
+  }
+  const firstStrike = actor.passiveSkills.find(
+    (p) => p.passiveId === 'first_strike'
+  );
+  if (firstStrike && round === 1) {
+    dmgMultiplier += 0.2;
+  }
+  const evadeCounter = actor.passiveSkills.find(
+    (p) => p.passiveId === 'evade_counter'
+  );
+  const usedEvadeBoost = Boolean(actor.evadeBoostReady && evadeCounter);
+  if (usedEvadeBoost && evadeCounter) {
+    dmgMultiplier += evadeCounter.acquiredValue / 100;
+  }
+
+  // 多段化シナジー（パッシブ「分身連撃」+ バフ「鏡像の陣」）
+  const phantomEcho = actor.passiveSkills.find(
+    (p) => p.passiveId === 'phantom_echo'
+  );
+  const echoStanceActive = actor.echoStanceTurns > 0;
+  const extraHits = (phantomEcho ? 2 : 0) + (echoStanceActive ? 1 : 0);
+  let splitPowerRatio = 1;
+  if (phantomEcho) {
+    splitPowerRatio *= phantomEcho.acquiredValue / 100;
+  }
+  if (echoStanceActive) {
+    splitPowerRatio *= actor.echoStancePct / 100;
+  }
+
+  // ヒットシーケンス構築（単体連撃 / ランダム複数 / 全体）
+  const hitsToResolve: Array<() => number | null> = [];
+  const baseHits = Math.max(1, skill.hitCount || 1);
+
+  if (skill.targetType === 'all_enemies') {
+    const fixedTargets = working
+      .filter((p) => p.id !== actor.id && p.alive)
+      .map((p) => p.id);
+    const hitsPerEnemy = 1 + extraHits;
+    for (const tid of fixedTargets) {
+      for (let h = 0; h < hitsPerEnemy; h++) {
+        hitsToResolve.push(() => tid);
+      }
+    }
+  } else if (skill.targetType === 'random_enemies') {
+    const totalHits = baseHits + extraHits;
+    for (let h = 0; h < totalHits; h++) {
+      hitsToResolve.push(() => {
+        const candidates = working.filter((p) => p.id !== actor.id && p.alive);
+        if (candidates.length === 0) return null;
+        return candidates[Math.floor(Math.random() * candidates.length)].id;
+      });
+    }
+  } else if (skill.targetType === 'random_all') {
+    const totalHits = baseHits + extraHits;
+    for (let h = 0; h < totalHits; h++) {
+      hitsToResolve.push(() => {
+        const candidates = working.filter((p) => p.alive);
+        if (candidates.length === 0) return null;
+        return candidates[Math.floor(Math.random() * candidates.length)].id;
+      });
+    }
+  } else if (skill.effectTag === 'chain_bounce') {
+    hitsToResolve.push(() => {
+      const t = working.find((p) => p.id === resolvedTargetId && p.alive);
+      return t ? t.id : null;
+    });
+  } else {
+    const totalHits = baseHits + extraHits;
+    for (let h = 0; h < totalHits; h++) {
+      hitsToResolve.push(() => {
+        const t = working.find((p) => p.id === resolvedTargetId && p.alive);
+        return t ? t.id : null;
+      });
+    }
+  }
+
+  let remainingBounceEchoHits =
+    skill.effectTag === 'chain_bounce' ? extraHits : 0;
+
+  // 1回のスキル行動内で1度だけ発動する被弾時パッシブの重複防止
+  const onHitTriggeredTargets = new Set<number>();
+  let executionResetReady = false;
+
+  const applyKillRewards = (
+    killer: PlayerState,
+    usedSkillId?: string,
+    usedEffectTag?: AcquiredActiveSkill['effectTag']
+  ): PlayerState => {
+    let updated = { ...killer };
+
+    const mc = triggerManaCycle(updated, usedSkillId);
+    updated = mc.player;
+    if (mc.triggered) {
+      logs.push(
+        makeLog(
+          round,
+          `${updated.name} の魔力循環が発動し、待機中スキルのCTが1短縮された！`,
+          'buff',
+          updated
+        )
+      );
+    }
+
+    const triumph = updated.passiveSkills.find(
+      (p) => p.passiveId === 'kill_triumph'
+    );
+    if (triumph) {
+      const healPct = triumph.acquiredValue;
+      const rawHeal = hasNoHealPassive(updated)
+        ? 0
+        : Math.round(updated.maxHp * (healPct / 100));
+      const actualHeal = Math.min(rawHeal, updated.maxHp - updated.hp);
+      if (actualHeal > 0) {
+        updated.hp += actualHeal;
+        healOccurred = true;
+        feedbacks.push(makeFeedback(updated.id, `凱歌 +${actualHeal}`, 'heal'));
+      }
+      updated.activeSkills = reduceCooldownsByOne(updated, usedSkillId);
+      logs.push(
+        makeLog(
+          round,
+          `${updated.name} の勝者の凱歌！ ${
+            hasNoHealPassive(updated)
+              ? '待機CT-1（回復不可）！'
+              : `HP+${actualHeal}回復＆待機CT-1！`
+          }`,
+          'heal',
+          updated
+        )
+      );
+    }
+
+    const feast = updated.passiveSkills.find(
+      (p) => p.passiveId === 'blood_feast'
+    );
+    if (feast && feast.acquiredValue > 0 && !hasNoBuffPassive(updated)) {
+      const gain = feast.acquiredValue;
+      updated.battleAtkBonus += gain;
+      updated.battleMagBonus += gain;
+      updated.stats = { ...updated.stats, SPD: updated.stats.SPD + gain };
+      feedbacks.push(makeFeedback(updated.id, `血の宴 +${gain}`, 'buff'));
+      logs.push(
+        makeLog(
+          round,
+          `${updated.name} の血の宴！ 永続でATK・MAG・SPDが＋${gain}上昇！`,
+          'buff',
+          updated
+        )
+      );
+    }
+
+    if (usedEffectTag === 'execution') {
+      executionResetReady = true;
+      if (!hasNoBuffPassive(updated)) {
+        updated.battleAtkBonus += 8;
+      }
+      feedbacks.push(
+        makeFeedback(
+          updated.id,
+          hasNoBuffPassive(updated) ? '処刑 CT0' : '処刑 ATK+8/CT0',
+          'buff'
+        )
+      );
+      logs.push(
+        makeLog(
+          round,
+          `${updated.name} のエクスキューション撃破効果！ ${
+            hasNoBuffPassive(updated) ? 'スキルCTリセット！' : 'ATK+8＆スキルCTリセット！'
+          }`,
+          'buff',
+          updated
+        )
+      );
+    } else if (usedEffectTag === 'soul_harvest') {
+      const rawHeal = hasNoHealPassive(updated)
+        ? 0
+        : Math.round(updated.maxHp * 0.3);
+      const actualHeal = Math.min(rawHeal, updated.maxHp - updated.hp);
+      updated.hp += actualHeal;
+      if (!hasNoBuffPassive(updated)) {
+        updated.battleMagBonus += 8;
+      }
+      if (actualHeal > 0) healOccurred = true;
+      feedbacks.push(
+        makeFeedback(
+          updated.id,
+          `刈取 ${actualHeal > 0 ? `+${actualHeal}` : ''}${!hasNoBuffPassive(updated) ? '/MAG+8' : ''}`.trim(),
+          actualHeal > 0 ? 'heal' : 'buff'
+        )
+      );
+      logs.push(
+        makeLog(
+          round,
+          `${updated.name} のソウルハーベスト撃破効果！ ${
+            hasNoHealPassive(updated) ? '回復不可' : `HP+${actualHeal}回復`
+          }${hasNoBuffPassive(updated) ? '・バフ無効' : '＆MAG+8'}！`,
+          actualHeal > 0 ? 'heal' : 'buff',
+          updated
+        )
+      );
+    }
+
+    return updated;
+  };
+
+  let skillTotalDamage = 0;
+  let chainAttemptCount = 0;
+
+  const countActiveDebuffs = (target: PlayerState): number => {
+    let count = 0;
+    if (target.poisonTurns > 0) count += 1;
+    if (target.weakenTurns > 0) count += 1;
+    if (target.slowTurns > 0) count += 1;
+    if (target.vulnerableTurns > 0) count += 1;
+    if (target.defReduction > 0) count += 1;
+    if (target.recklessTurns > 0) count += 1;
+    return count;
+  };
+
+  for (let hitIdx = 0; hitIdx < hitsToResolve.length; hitIdx++) {
+    const resolveTargetId = hitsToResolve[hitIdx];
+    if (!actor.alive) break;
+    working[actorIndex] = actor;
+    const tid = resolveTargetId();
+    if (tid === null) break;
+
+    const tIndex = working.findIndex((p) => p.id === tid);
+    if (tIndex === -1) continue;
+    let defender = working[tIndex];
+    if (!defender.alive) continue;
+    const isSelfHit = defender.id === actor.id;
+    let lastHitLanded = false;
+
+    chainAttemptCount += 1;
+    const avdChance = skill.sureHit ? 0 : getEffectiveAvd(defender);
+    const evaded = Math.random() * 100 < avdChance;
+
+    if (evaded) {
+      missOccurred = true;
+      const hasEvadeCounter = defender.passiveSkills.some(
+        (p) => p.passiveId === 'evade_counter'
+      );
+      if (hasEvadeCounter && !isSelfHit && !hasNoBuffPassive(defender)) {
+        defender.evadeBoostReady = true;
+      }
+      working[tIndex] = defender;
+      if (isSelfHit) actor = defender;
+      feedbacks.push(makeFeedback(defender.id, 'MISS', 'miss'));
+      logs.push(
+        makeLog(
+          round,
+          `${actor.name} の ${skill.name} → ${
+            isSelfHit ? '自分自身に向かったが回避した' : `${defender.name} は回避した`
+          }（0ダメージ）！`,
+          'miss',
+          actor
+        )
+      );
+
+      // パッシブ：陽炎のカウンター（AVD参照の回避時反撃）
+      const mirageThorns = defender.passiveSkills.find(
+        (p) => p.passiveId === 'mirage_thorns'
+      );
+      if (
+        mirageThorns &&
+        mirageThorns.acquiredValue > 0 &&
+        !isSelfHit &&
+        actor.alive
+      ) {
+        const counterDmg = Math.max(
+          5,
+          Math.round(
+            getEffectiveAvd(defender) * (mirageThorns.acquiredValue / 100)
+          )
+        );
+        actor.hp = Math.max(0, actor.hp - counterDmg);
+        defender.totalDamageDealt += counterDmg;
+        feedbacks.push(makeFeedback(actor.id, `陽炎 -${counterDmg}`, 'damage'));
+        logs.push(
+          makeLog(
+            round,
+            `${defender.name} の陽炎のカウンター！ ${actor.name} に ${counterDmg} の貫通反撃！`,
+            'damage',
+            defender
+          )
+        );
+        if (actor.hp <= 0) {
+          actor.alive = false;
+          defender.kills += 1;
+          feedbacks.push(makeFeedback(actor.id, 'K.O.', 'ko'));
+          logs.push(
+            makeLog(round, `${actor.name} は陽炎のカウンターで倒れた！`, 'ko', defender)
+          );
+          defender = applyKillRewards(defender);
+        }
+        working[tIndex] = defender;
+        working[actorIndex] = actor;
+      }
+    } else {
+      lastHitLanded = true;
+      // 博打斬り：命中時35%で会心2.0倍
+    const isLuckyCrit =
+      skill.effectTag === 'lucky_crit' && Math.random() < 0.35;
+    const critMult = isLuckyCrit ? 2.0 : 1.0;
+
+    // スキルごとの乱数ブレ
+    let varianceMult = 1.0;
+    if (skill.varianceRange) {
+      const [vMin, vMax] = skill.varianceRange;
+      varianceMult = vMin + Math.random() * (vMax - vMin);
+    }
+
+    // 処刑・刈取系のHP依存特効
+    let executeMult = 1.0;
+    if (skill.executeScaling) {
+      if (skill.effectTag === 'execution') {
+        executeMult = 1 + 0.45 * (1 - defender.hp / Math.max(1, defender.maxHp));
+      } else if (skill.effectTag === 'soul_harvest') {
+        executeMult = defender.hp <= defender.maxHp * 0.5 ? 1.3 : 1.0;
+      }
+    }
+
+    // 災厄の共鳴：相手のデバフ数に応じて威力+35%＆2種以上でDEF50%貫通
+    const catastropheDebuffs =
+      skill.effectTag === 'catastrophe' ? countActiveDebuffs(defender) : 0;
+    const debuffSynergyMult = 1 + catastropheDebuffs * 0.35;
+
+    let rawBase =
+      (skill.acquiredValue *
+        statFactor *
+        dmgMultiplier *
+        varianceMult *
+        critMult *
+        executeMult *
+        debuffSynergyMult +
+        (skill.flatBonus ?? 0)) *
+      splitPowerRatio;
+
+    if (defender.recklessTurns > 0) {
+      rawBase *= 1.25;
+    }
+    if (defender.vulnerableTurns > 0 && defender.vulnerablePct > 0) {
+      rawBase *= 1 + defender.vulnerablePct / 100;
+    }
+
+    let finalDamage = 0;
+    if (rawBase > 0) {
+      if (skill.ignoreDef) {
+        finalDamage = Math.max(10, Math.round(rawBase));
+      } else {
+        const def = getEffectiveDef(defender);
+        const bulwark = defender.passiveSkills.find(
+          (p) => p.passiveId === 'bulwark_convert'
+        );
+        const bulwarkBonus =
+          bulwark && bulwark.acquiredValue > 0
+            ? Math.round(def * (bulwark.acquiredValue / 100))
+            : 0;
+        const totalDef = def + bulwarkBonus;
+        const piercePct =
+          skill.armorPiercePct ??
+          (skill.effectTag === 'catastrophe' && catastropheDebuffs >= 2 ? 50 : 0);
+        const effectiveTargetDef = piercePct
+          ? Math.round(totalDef * (1 - piercePct / 100))
+          : totalDef;
+        finalDamage = Math.max(10, Math.round(rawBase) - effectiveTargetDef);
+      }
+    }
+
+    hitOccurred = true;
+    defender.hp = Math.max(0, defender.hp - finalDamage);
+    if (!isSelfHit) {
+      actor.totalDamageDealt += finalDamage;
+      skillTotalDamage += finalDamage;
+    }
+
+    const varianceNote =
+      skill.varianceRange && varianceMult >= 1.22
+        ? '·上振れ!'
+        : skill.varianceRange && varianceMult <= 0.78
+          ? '·下振れ'
+          : '';
+    const executeNote =
+      executeMult >= 1.2 ? '·処刑特効!' : '';
+    const catastropheNote =
+      catastropheDebuffs > 0 ? `·災厄×${catastropheDebuffs}!` : '';
+    const extraTag = `${isLuckyCrit ? '会心2倍!' : ''}${varianceNote}${executeNote}${catastropheNote}`.replace(
+      /^·/,
+      ''
+    );
+
+    feedbacks.push(
+      makeFeedback(
+        defender.id,
+        isLuckyCrit ? `会心 -${finalDamage}!` : `-${finalDamage}`,
+        'damage'
+      )
+    );
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} の ${skill.name}${extraTag ? `（${extraTag}）` : ''}！ ${
+          isSelfHit ? `誤って自分自身に ${finalDamage} ダメージ！` : `${defender.name} に ${finalDamage} ダメージ！`
+        }`,
+        'damage',
+        actor
+      )
+    );
+
+    // ===== デバフ・ヒット時追加効果 =====
+    if (skill.effectTag === 'armor_break' && defender.hp > 0 && finalDamage > 0) {
+      const breakVal = Math.max(1, Math.round(skill.acquiredValue * 0.3));
+      defender.defReduction += breakVal;
+      logs.push(
+        makeLog(
+          round,
+          `${defender.name} のDEFが永続で ${breakVal} 低下した！`,
+          'buff',
+          actor
+        )
+      );
+    }
+
+    if (skill.effectTag === 'weaken' && defender.hp > 0) {
+      defender.weakenTurns = 2;
+      logs.push(
+        makeLog(
+          round,
+          `${defender.name} は衰弱状態になった（2ターン・与ダメージ -30%）。`,
+          'buff',
+          actor
+        )
+      );
+    }
+
+    if (skill.effectTag === 'slow' && defender.hp > 0) {
+      defender.slowTurns = 2;
+      defender.slowSpd = skill.acquiredValue;
+      logs.push(
+        makeLog(
+          round,
+          `${defender.name} は鈍足状態になった（2ターン・SPD-${skill.acquiredValue}・AVD-15%）。`,
+          'buff',
+          actor
+        )
+      );
+    }
+
+    if (skill.effectTag === 'curse_vulnerable' && defender.hp > 0) {
+      defender.vulnerableTurns = 2;
+      defender.vulnerablePct = Math.max(defender.vulnerablePct, 20);
+      logs.push(
+        makeLog(
+          round,
+          `${defender.name} は脆弱状態になった（2ターン・被ダメージ +20%）。`,
+          'buff',
+          actor
+        )
+      );
+    }
+
+    if (skill.effectTag === 'poison' && defender.hp > 0) {
+      defender.poisonTurns = 3;
+      defender.poisonDamage = skill.acquiredValue;
+      logs.push(
+        makeLog(
+          round,
+          `${defender.name} は毒状態になった（3ターン・毎ターン ${skill.acquiredValue} ダメージ）。`,
+          'buff',
+          actor
+        )
+      );
+    }
+
+    if (
+      skill.effectTag === 'iron_breaker' &&
+      defender.hp > 0 &&
+      Math.random() < 0.25
+    ) {
+      defender.weakenTurns = Math.max(defender.weakenTurns, 2);
+      feedbacks.push(makeFeedback(defender.id, '衰弱!', 'buff'));
+      logs.push(
+        makeLog(
+          round,
+          `${defender.name} は鋼鉄破砕拳で2ターン衰弱状態になった（与ダメージ -30%）。`,
+          'buff',
+          actor
+        )
+      );
+    }
+
+    if (skill.effectTag === 'mirage_flare' && defender.hp > 0) {
+      defender.slowTurns = Math.max(defender.slowTurns, 1);
+      defender.slowSpd = Math.max(defender.slowSpd, 10);
+      logs.push(
+        makeLog(
+          round,
+          `${defender.name} は星霧で1ターン鈍足状態になった（SPD-10・AVD-15%）。`,
+          'buff',
+          actor
+        )
+      );
+    }
+
+    // 確率40%でCT延長＋1ターン脆弱（スタンショック）
+    if (
+      skill.effectTag === 'stun_shock' &&
+      defender.hp > 0 &&
+      Math.random() < 0.4
+    ) {
+      const hasCooling = defender.activeSkills.some(
+        (s) => s.remainingCooldown > 0
+      );
+      if (hasCooling) {
+        defender.activeSkills = defender.activeSkills.map((s) =>
+          s.remainingCooldown > 0
+            ? { ...s, remainingCooldown: s.remainingCooldown + 1 }
+            : s
+        );
+      } else if (defender.activeSkills.length > 0) {
+        const randIdx = Math.floor(Math.random() * defender.activeSkills.length);
+        defender.activeSkills = defender.activeSkills.map((s, idx) =>
+          idx === randIdx ? { ...s, remainingCooldown: 1 } : s
+        );
+      }
+      defender.vulnerableTurns = Math.max(defender.vulnerableTurns, 1);
+      defender.vulnerablePct = Math.max(defender.vulnerablePct, 15);
+      feedbacks.push(makeFeedback(defender.id, 'CT延長!', 'buff'));
+      logs.push(
+        makeLog(
+          round,
+          `ショック効果発動！ ${defender.name} のスキルCTが+1延長＆脆弱+15%！`,
+          'buff',
+          actor
+        )
+      );
+    }
+
+    // 確率50%でランダム特殊効果（カオスボルト）
+    if (
+      skill.effectTag === 'chaos_proc' &&
+      defender.hp > 0 &&
+      Math.random() < 0.5
+    ) {
+      const roll = Math.floor(Math.random() * 3);
+      if (roll === 0) {
+        const bonus = Math.max(10, Math.round(skill.acquiredValue * 0.5));
+        defender.hp = Math.max(0, defender.hp - bonus);
+        actor.totalDamageDealt += bonus;
+        feedbacks.push(makeFeedback(defender.id, `カオス追撃 -${bonus}`, 'damage'));
+        logs.push(
+          makeLog(
+            round,
+            `カオス発動（DEF貫通追撃）！ ${defender.name} に追加 ${bonus} ダメージ！`,
+            'damage',
+            actor
+          )
+        );
+      } else if (roll === 1) {
+        const pDmg = Math.max(10, Math.round(skill.acquiredValue * 0.6));
+        defender.poisonTurns = Math.max(defender.poisonTurns, 2);
+        defender.poisonDamage = Math.max(defender.poisonDamage, pDmg);
+        feedbacks.push(makeFeedback(defender.id, 'カオス毒!', 'buff'));
+        logs.push(
+          makeLog(
+            round,
+            `カオス発動（毒付与）！ ${defender.name} に2ターン毒（${pDmg}dmg）を付与！`,
+            'buff',
+            actor
+          )
+        );
+      } else {
+        actor.activeSkills = reduceCooldownsByOne(actor, skill.itemId);
+        feedbacks.push(makeFeedback(actor.id, 'CT短縮!', 'buff'));
+        logs.push(
+          makeLog(
+            round,
+            `カオス発動（時間加速）！ ${actor.name} の待機中スキルCTが1短縮！`,
+            'buff',
+            actor
+          )
+        );
+      }
+    }
+
+    if (
+      (skill.effectTag === 'drain' || skill.effectTag === 'blood_siphon') &&
+      finalDamage > 0 &&
+      !hasNoHealPassive(actor)
+    ) {
+      const absorbRatio = skill.effectTag === 'blood_siphon' ? 0.6 : 0.5;
+      const drainHeal = Math.min(
+        Math.round(finalDamage * absorbRatio),
+        actor.maxHp - actor.hp
+      );
+      if (drainHeal > 0) {
+        actor.hp += drainHeal;
+        healOccurred = true;
+        feedbacks.push(makeFeedback(actor.id, `+${drainHeal}`, 'heal'));
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} は${
+              skill.effectTag === 'blood_siphon' ? '吸血斬り' : 'ドレイン'
+            }で HP を ${drainHeal} 吸収した！`,
+            'heal',
+            actor
+          )
+        );
+        const mc = triggerManaCycle(actor, skill.itemId);
+        actor = mc.player;
+        if (mc.triggered) {
+          logs.push(
+            makeLog(
+              round,
+              `${actor.name} の魔力循環が発動し、待機中スキルのCTが1短縮された！`,
+              'buff',
+              actor
+            )
+          );
+        }
+      }
+    }
+
+    if (skill.effectTag === 'buff_steal' && !isSelfHit) {
+      const actorNoBuff = hasNoBuffPassive(actor);
+      const stolenNames: string[] = [];
+
+      if (defender.ironGuardTurns > 0) {
+        stolenNames.push('アイアンガード');
+        if (!actorNoBuff) {
+          actor.ironGuardTurns = Math.max(
+            actor.ironGuardTurns,
+            defender.ironGuardTurns
+          );
+          actor.ironGuardDef = Math.max(
+            actor.ironGuardDef,
+            defender.ironGuardDef
+          );
+        }
+        defender.ironGuardTurns = 0;
+        defender.ironGuardDef = 0;
+      }
+      if (defender.warCryTurns > 0) {
+        stolenNames.push('ウォークライ');
+        if (!actorNoBuff) {
+          actor.warCryTurns = Math.max(actor.warCryTurns, defender.warCryTurns);
+          actor.warCryPct = Math.max(actor.warCryPct, defender.warCryPct);
+        }
+        defender.warCryTurns = 0;
+        defender.warCryPct = 0;
+      }
+      if (defender.accelTurns > 0) {
+        stolenNames.push('加速バフ');
+        if (!actorNoBuff) {
+          actor.accelTurns = Math.max(actor.accelTurns, defender.accelTurns);
+          actor.accelSpd = Math.max(actor.accelSpd, defender.accelSpd);
+          actor.accelAvd = Math.max(actor.accelAvd, defender.accelAvd);
+        }
+        defender.accelTurns = 0;
+        defender.accelSpd = 0;
+        defender.accelAvd = 0;
+      }
+      if (defender.reflectBarrierTurns > 0) {
+        stolenNames.push('リフレクトバリア');
+        if (!actorNoBuff) {
+          actor.reflectBarrierTurns = Math.max(
+            actor.reflectBarrierTurns,
+            defender.reflectBarrierTurns
+          );
+          actor.reflectBarrierPct = Math.max(
+            actor.reflectBarrierPct,
+            defender.reflectBarrierPct
+          );
+        }
+        defender.reflectBarrierTurns = 0;
+        defender.reflectBarrierPct = 0;
+      }
+      if (defender.echoStanceTurns > 0) {
+        stolenNames.push('鏡像の陣');
+        if (!actorNoBuff) {
+          actor.echoStanceTurns = Math.max(
+            actor.echoStanceTurns,
+            defender.echoStanceTurns
+          );
+          actor.echoStancePct = Math.max(
+            actor.echoStancePct,
+            defender.echoStancePct
+          );
+        }
+        defender.echoStanceTurns = 0;
+        defender.echoStancePct = 0;
+      }
+      if (defender.reactiveArmorTurns > 0) {
+        stolenNames.push('反動装甲');
+        if (!actorNoBuff) {
+          actor.reactiveArmorTurns = Math.max(
+            actor.reactiveArmorTurns,
+            defender.reactiveArmorTurns
+          );
+          actor.reactiveArmorDef = Math.max(
+            actor.reactiveArmorDef,
+            defender.reactiveArmorDef
+          );
+        }
+        defender.reactiveArmorTurns = 0;
+        defender.reactiveArmorDef = 0;
+      }
+      if (defender.retaliationSpdTurns > 0) {
+        stolenNames.push('報復加速');
+        if (!actorNoBuff) {
+          actor.retaliationSpdTurns = Math.max(
+            actor.retaliationSpdTurns,
+            defender.retaliationSpdTurns
+          );
+          actor.retaliationSpdVal = Math.max(
+            actor.retaliationSpdVal,
+            defender.retaliationSpdVal
+          );
+        }
+        defender.retaliationSpdTurns = 0;
+        defender.retaliationSpdVal = 0;
+      }
+      if (defender.evadeBoostReady) {
+        stolenNames.push('見切り強化');
+        if (!actorNoBuff) {
+          actor.evadeBoostReady = true;
+        }
+        defender.evadeBoostReady = false;
+      }
+
+      if (stolenNames.length > 0) {
+        buffOccurred = true;
+        feedbacks.push(makeFeedback(defender.id, 'バフ消去!', 'miss'));
+        if (!actorNoBuff) {
+          feedbacks.push(makeFeedback(actor.id, 'バフ強奪!', 'buff'));
+        }
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} は ${defender.name} のバフ（${stolenNames.join('・')}）を消去し${
+              actorNoBuff ? 'た（バフ無効のため奪取なし）！' : '、奪い取った！'
+            }`,
+            'buff',
+            actor
+          )
+        );
+      }
+    }
+
+    // 撃破判定（通常ダメージ・カオス追撃合算後）
+    if (defender.hp <= 0) {
+      defender.alive = false;
+      if (isSelfHit) {
+        feedbacks.push(makeFeedback(defender.id, '自滅', 'ko'));
+        logs.push(
+          makeLog(round, `${defender.name} は自らの攻撃で倒れた！`, 'ko', actor)
+        );
+      } else {
+        actor.kills += 1;
+        feedbacks.push(makeFeedback(defender.id, 'K.O.', 'ko'));
+        logs.push(
+          makeLog(round, `${defender.name} は力尽きた！`, 'ko', actor)
+        );
+        actor = applyKillRewards(actor, skill.itemId, skill.effectTag);
+      }
+    }
+
+    // 被弾時効果（生存時のみの成長/加速系）
+    if (
+      !isSelfHit &&
+      defender.alive &&
+      finalDamage > 0 &&
+      !onHitTriggeredTargets.has(defender.id)
+    ) {
+      onHitTriggeredTargets.add(defender.id);
+
+      const defenderNoBuff = hasNoBuffPassive(defender);
+
+      const vengeance = defender.passiveSkills.find(
+        (p) => p.passiveId === 'vengeance'
+      );
+      if (vengeance && vengeance.acquiredValue > 0 && !defenderNoBuff) {
+        defender.battleAtkBonus += vengeance.acquiredValue;
+        defender.battleMagBonus += vengeance.acquiredValue;
+        feedbacks.push(
+          makeFeedback(
+            defender.id,
+            `逆境 ATK/MAG+${vengeance.acquiredValue}`,
+            'buff'
+          )
+        );
+        logs.push(
+          makeLog(
+            round,
+            `${defender.name} の逆境の牙！ ATKとMAGが永続で＋${vengeance.acquiredValue}上昇！`,
+            'buff',
+            defender
+          )
+        );
+      }
+
+      const retPulse = defender.passiveSkills.find(
+        (p) => p.passiveId === 'retaliation_pulse'
+      );
+      if (retPulse) {
+        defender.activeSkills = reduceCooldownsByOne(defender);
+        if (!defenderNoBuff) {
+          defender.retaliationSpdTurns = 1;
+          defender.retaliationSpdVal = retPulse.acquiredValue;
+        }
+        logs.push(
+          makeLog(
+            round,
+            `${defender.name} の報復の鼓動！ ${
+              defenderNoBuff
+                ? '待機CT-1（バフ無効のためSPD上昇なし）！'
+                : `待機CT-1＆次手番までSPD+${retPulse.acquiredValue}！`
+            }`,
+            'buff',
+            defender
+          )
+        );
+      }
+
+      const reactiveArmor = defender.passiveSkills.find(
+        (p) => p.passiveId === 'reactive_armor'
+      );
+      if (reactiveArmor && reactiveArmor.acquiredValue > 0 && !defenderNoBuff) {
+        defender.reactiveArmorTurns = 1;
+        defender.reactiveArmorDef = reactiveArmor.acquiredValue;
+        logs.push(
+          makeLog(
+            round,
+            `${defender.name} の反動装甲！ 次手番までDEF+${reactiveArmor.acquiredValue}！`,
+            'buff',
+            defender
+          )
+        );
+      }
+    }
+
+    // 反射系（ヒット毎）：パッシブ棘の鎧 + アクティブ リフレクトバリア
+    let totalReflect = 0;
+    if (!isSelfHit) {
+      const thorns = defender.passiveSkills.find(
+        (p) => p.passiveId === 'thorns'
+      );
+      if (thorns && thorns.acquiredValue > 0 && finalDamage > 0) {
+        totalReflect += thorns.acquiredValue;
+      }
+      if (
+        defender.reflectBarrierTurns > 0 &&
+        defender.reflectBarrierPct > 0 &&
+        finalDamage > 0
+      ) {
+        totalReflect += Math.round(
+          finalDamage * (defender.reflectBarrierPct / 100)
+        );
+      }
+    }
+
+    if (totalReflect > 0 && actor.alive) {
+      actor.hp = Math.max(0, actor.hp - totalReflect);
+      defender.totalDamageDealt += totalReflect;
+      feedbacks.push(makeFeedback(actor.id, `反射 -${totalReflect}`, 'damage'));
+      logs.push(
+        makeLog(
+          round,
+          `${defender.name} の反射効果！ ${actor.name} に ${totalReflect} の反射ダメージ！`,
+          'damage',
+          defender
+        )
+      );
+      if (actor.hp <= 0) {
+        actor.alive = false;
+        defender.kills += 1;
+        feedbacks.push(makeFeedback(actor.id, 'K.O.', 'ko'));
+        logs.push(
+          makeLog(round, `${actor.name} は反射ダメージで倒れた！`, 'ko', defender)
+        );
+        defender = applyKillRewards(defender);
+      }
+    }
+
+    working[tIndex] = defender;
+    if (isSelfHit) {
+      actor = defender;
+    }
+    working[actorIndex] = actor;
+    }
+
+    if (
+      skill.effectTag === 'chain_rush' &&
+      hitIdx === hitsToResolve.length - 1 &&
+      actor.alive &&
+      defender.alive &&
+      hitsToResolve.length < 30
+    ) {
+      const chainProb = skill.acquiredSecondaryValue ?? 45;
+      if (Math.random() * 100 < chainProb) {
+        hitsToResolve.push(() => {
+          const t = working.find((p) => p.id === resolvedTargetId && p.alive);
+          return t ? t.id : null;
+        });
+      }
+    }
+
+    if (
+      skill.effectTag === 'chain_bounce' &&
+      hitIdx === hitsToResolve.length - 1 &&
+      actor.alive &&
+      hitsToResolve.length < 30
+    ) {
+      const otherCandidates = working.filter(
+        (p) => p.id !== actor.id && p.id !== defender.id && p.alive
+      );
+      if (remainingBounceEchoHits > 0) {
+        remainingBounceEchoHits -= 1;
+        const pool =
+          otherCandidates.length > 0
+            ? otherCandidates
+            : working.filter((p) => p.id !== actor.id && p.alive);
+        if (pool.length > 0) {
+          const nextTargetId =
+            pool[Math.floor(Math.random() * pool.length)].id;
+          hitsToResolve.push(() => {
+            const t = working.find((p) => p.id === nextTargetId && p.alive);
+            return t ? t.id : null;
+          });
+        }
+      } else if (lastHitLanded && otherCandidates.length > 0) {
+        const bounceProb = Math.min(90, skill.acquiredSecondaryValue ?? 45);
+        if (Math.random() * 100 < bounceProb) {
+          const nextTargetId =
+            otherCandidates[Math.floor(Math.random() * otherCandidates.length)].id;
+          hitsToResolve.push(() => {
+            const t = working.find((p) => p.id === nextTargetId && p.alive);
+            return t ? t.id : null;
+          });
+        }
+      }
+    }
+  }
+
+  if (skill.effectTag === 'chain_rush' && chainAttemptCount > 0) {
+    const chainProb = skill.acquiredSecondaryValue ?? 45;
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} の ${skill.name} は合計 ${chainAttemptCount} 連撃（継続確率 ${chainProb}%）で決着！`,
+        'neutral',
+        actor
+      )
+    );
+  }
+
+  if (skill.effectTag === 'chain_bounce' && chainAttemptCount > 1) {
+    const bounceProb = Math.min(90, skill.acquiredSecondaryValue ?? 45);
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} の ${skill.name} は合計 ${chainAttemptCount} 回連鎖反射（反射確率 ${bounceProb}%）した！`,
+        'neutral',
+        actor
+      )
+    );
+  }
+
+  if (
+    skill.effectTag === 'shield_bash' &&
+    hitOccurred &&
+    actor.alive &&
+    !hasNoBuffPassive(actor)
+  ) {
+    actor.ironGuardTurns = Math.max(actor.ironGuardTurns, 2);
+    actor.ironGuardDef = Math.max(actor.ironGuardDef, 10);
+    feedbacks.push(makeFeedback(actor.id, 'DEF+10', 'buff'));
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} のシールドバッシュ効果！ 2ターン自身のDEF+10！`,
+        'buff',
+        actor
+      )
+    );
+  }
+
+  if (
+    skill.effectTag === 'trick_spin' &&
+    hitOccurred &&
+    actor.alive &&
+    !hasNoBuffPassive(actor)
+  ) {
+    actor.accelTurns = Math.max(actor.accelTurns, 1);
+    actor.accelAvd = Math.max(actor.accelAvd, 12);
+    feedbacks.push(makeFeedback(actor.id, 'AVD+12%', 'buff'));
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} のトリックスピン効果！ 次手番までAVD+12%！`,
+        'buff',
+        actor
+      )
+    );
+  }
+
+  if (skill.effectTag === 'overdrive' && actor.alive && !hasNoBuffPassive(actor)) {
+    actor.battleAtkBonus += 8;
+    feedbacks.push(makeFeedback(actor.id, 'ATK+8', 'buff'));
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} のオーバードライブ効果により永続でATK+8上昇した！`,
+        'buff',
+        actor
+      )
+    );
+  }
+
+  if (
+    skill.effectTag === 'eternal_nova' &&
+    actor.alive &&
+    skillTotalDamage > 0 &&
+    !hasNoHealPassive(actor)
+  ) {
+    const rawHeal = Math.round(skillTotalDamage * 0.3);
+    const actualHeal = Math.min(rawHeal, actor.maxHp - actor.hp);
+    if (actualHeal > 0) {
+      actor.hp += actualHeal;
+      healOccurred = true;
+      feedbacks.push(makeFeedback(actor.id, `吸収 +${actualHeal}`, 'heal'));
+      logs.push(
+        makeLog(
+          round,
+          `${actor.name} はエターナルノヴァで HP を ${actualHeal} 吸収した！`,
+          'heal',
+          actor
+        )
+      );
+      const mc = triggerManaCycle(actor, skill.itemId);
+      actor = mc.player;
+      if (mc.triggered) {
+        logs.push(
+          makeLog(
+            round,
+            `${actor.name} の魔力循環が発動し、待機中スキルのCTが1短縮された！`,
+            'buff',
+            actor
+          )
+        );
+      }
+    }
+  }
+
+  // 代償：攻撃後の反動（ブラッドエッジ / 捨て身の特攻）
+  if (skill.effectTag === 'blood_recoil' && actor.alive && actor.hp > 1) {
+    const recoil = Math.min(actor.hp - 1, Math.floor(actor.maxHp * 0.08));
+    if (recoil > 0) {
+      actor.hp -= recoil;
+      feedbacks.push(makeFeedback(actor.id, `代償 -${recoil}`, 'damage'));
+      logs.push(
+        makeLog(
+          round,
+          `${actor.name} はブラッドエッジの反動で ${recoil} ダメージを受けた。`,
+          'neutral',
+          actor
+        )
+      );
+    }
+  }
+
+  if (skill.effectTag === 'reckless' && actor.alive) {
+    actor.recklessTurns = 1;
+    feedbacks.push(makeFeedback(actor.id, '無防備', 'damage'));
+    logs.push(
+      makeLog(
+        round,
+        `${actor.name} は捨て身の特攻の代償で次手番までDEF半減・被ダメ+25%！`,
+        'neutral',
+        actor
+      )
+    );
+  }
+
+  if (usedEvadeBoost) {
+    actor.evadeBoostReady = false;
+  }
+
+  // CT更新（エクスキューション撃破時は即座にCT0リセット）＋隠しエネルギー更新
+  actor = finalizeActorSkills(
+    actor,
+    skill.itemId,
+    executionResetReady ? 0 : skill.cooldown,
+    skill.energyChargePct ?? 0
+  );
+  working[actorIndex] = actor;
+
+  return {
+    players: working,
+    logs,
+    feedbacks,
+    hitOccurred,
+    missOccurred,
+    healOccurred,
+    buffOccurred,
+  };
+}
