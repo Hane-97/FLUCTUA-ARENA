@@ -81,10 +81,12 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         <section className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-6 sm:p-8">
           <div className="mb-6">
             <p className="text-xs font-medium text-amber-400 tracking-wide mb-2">
-              ローカル対戦 · 1人用CPU戦（AI不使用） · 1端末プレイ
+              ローカル対戦 · 1人用CPU戦 · 1端末プレイ
             </p>
-            <h1 className="font-[family-name:var(--font-display)] text-3xl sm:text-4xl font-bold text-slate-50 tracking-tight leading-tight text-balance">
-              相場の波を読み切り、最強のビルドで生き残れ。
+            <h1 className="font-[family-name:var(--font-display)] text-3xl sm:text-4xl font-bold text-slate-50 tracking-tight leading-tight">
+              相場の波を読み切り、
+              <br />
+              最強のビルドで生き残れ。
             </h1>
             <p className="mt-3 text-sm text-slate-300 leading-relaxed">
               毎ターン個別に変動するスキル・ステータス市場から、
