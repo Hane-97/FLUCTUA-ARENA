@@ -1614,6 +1614,7 @@ export function executeSkillAction(
     const isSelfHit = defender.id === actor.id;
     const isAllyHit = !isSelfHit && areAllies(actor, defender);
     let lastHitLanded = false;
+    let preTargetRawBase = 0;
 
     chainAttemptCount += 1;
     const avdChance = skill.sureHit ? 0 : getEffectiveAvd(defender);
@@ -1716,7 +1717,7 @@ export function executeSkillAction(
     const debuffSynergyMult = 1 + catastropheDebuffs * 0.35;
 
     const basePower = skill.effectTag === 'heal_block' ? 18 : skill.acquiredValue;
-    let rawBase =
+    preTargetRawBase =
       (basePower *
         statFactor *
         dmgMultiplier *
@@ -1726,6 +1727,7 @@ export function executeSkillAction(
         debuffSynergyMult +
         (skill.flatBonus ?? 0)) *
       splitPowerRatio;
+    let rawBase = preTargetRawBase;
 
     if (defender.recklessTurns > 0) {
       rawBase *= 1.25;
@@ -1886,12 +1888,12 @@ export function executeSkillAction(
     }
 
     if (skill.effectTag === 'mirage_flare' && defender.hp > 0) {
-      defender.slowTurns = Math.max(defender.slowTurns, 1);
+      defender.slowTurns = Math.max(defender.slowTurns, 2);
       defender.slowSpd = Math.max(defender.slowSpd, 10);
       logs.push(
         makeLog(
           round,
-          `${defender.name} は星霧で1ターン鈍足状態になった（SPD-10・AVD-15%）。`,
+          `${defender.name} は星霧で2ターン鈍足状態になった（SPD-10・AVD-15%）。`,
           'buff',
           actor
         )
@@ -1936,38 +1938,48 @@ export function executeSkillAction(
       }
     }
 
-    // 確率40%でCT延長＋1ターン脆弱（スタンショック）
-    if (
-      skill.effectTag === 'stun_shock' &&
-      defender.hp > 0 &&
-      Math.random() < 0.4
-    ) {
-      const hasCooling = defender.activeSkills.some(
-        (s) => s.remainingCooldown > 0
-      );
-      if (hasCooling) {
-        defender.activeSkills = defender.activeSkills.map((s) =>
-          s.remainingCooldown > 0
-            ? { ...s, remainingCooldown: s.remainingCooldown + 1 }
-            : s
+    // スタンショック：確定で2ターン脆弱(+15%)＋各スキル個別40%でCT+1延長（CT0も対象）
+    if (skill.effectTag === 'stun_shock' && defender.hp > 0) {
+      defender.vulnerableTurns = Math.max(defender.vulnerableTurns, 2);
+      defender.vulnerablePct = Math.max(defender.vulnerablePct, 15);
+      buffOccurred = true;
+
+      const extendedSkillNames: string[] = [];
+      defender.activeSkills = defender.activeSkills.map((s) => {
+        if (Math.random() < 0.4) {
+          extendedSkillNames.push(s.name);
+          return { ...s, remainingCooldown: s.remainingCooldown + 1 };
+        }
+        return s;
+      });
+
+      if (extendedSkillNames.length > 0) {
+        feedbacks.push(
+          makeFeedback(
+            defender.id,
+            `脆弱/CT+1(${extendedSkillNames.length})`,
+            'buff'
+          )
         );
-      } else if (defender.activeSkills.length > 0) {
-        const randIdx = Math.floor(Math.random() * defender.activeSkills.length);
-        defender.activeSkills = defender.activeSkills.map((s, idx) =>
-          idx === randIdx ? { ...s, remainingCooldown: 1 } : s
+        logs.push(
+          makeLog(
+            round,
+            `ショック効果発動！ ${defender.name} に2T脆弱(+15%)＆[${extendedSkillNames.join('・')}]のCT+1延長！`,
+            'buff',
+            actor
+          )
+        );
+      } else {
+        feedbacks.push(makeFeedback(defender.id, '脆弱2T!', 'buff'));
+        logs.push(
+          makeLog(
+            round,
+            `ショック効果！ ${defender.name} に2T脆弱(+15%)を付与（CT延長は不発）。`,
+            'buff',
+            actor
+          )
         );
       }
-      defender.vulnerableTurns = Math.max(defender.vulnerableTurns, 1);
-      defender.vulnerablePct = Math.max(defender.vulnerablePct, 15);
-      feedbacks.push(makeFeedback(defender.id, 'CT延長!', 'buff'));
-      logs.push(
-        makeLog(
-          round,
-          `ショック効果発動！ ${defender.name} のスキルCTが+1延長＆脆弱+15%！`,
-          'buff',
-          actor
-        )
-      );
     }
 
     // 確率50%でランダム特殊効果（カオスボルト）
@@ -2360,6 +2372,72 @@ export function executeSkillAction(
       actor = defender;
     }
     working[actorIndex] = actor;
+    }
+
+    // メテオストライク：大元ヒット時に他の生存敵それぞれへ50%で20〜40%の破片飛び火（再連鎖なし・個別DEF20%無視計算）
+    if (
+      lastHitLanded &&
+      skill.effectTag === 'meteor_splash' &&
+      actor.alive &&
+      preTargetRawBase > 0
+    ) {
+      const otherEnemyIndices = working
+        .map((p, idx) => ({ p, idx }))
+        .filter(({ p }) => p.alive && isEnemy(actor, p) && p.id !== defender.id);
+      const piercePct = skill.armorPiercePct ?? 20;
+
+      for (const { idx: otherIdx } of otherEnemyIndices) {
+        if (Math.random() >= 0.5) continue;
+        const other = working[otherIdx];
+        if (!other.alive) continue;
+
+        const splashRatio = 0.2 + Math.random() * 0.2;
+        let rawSplash = preTargetRawBase * splashRatio;
+        if (other.recklessTurns > 0) rawSplash *= 1.25;
+        if (other.vulnerableTurns > 0 && other.vulnerablePct > 0) {
+          rawSplash *= 1 + other.vulnerablePct / 100;
+        }
+
+        const def = getEffectiveDef(other);
+        const bulwark = other.passiveSkills.find(
+          (p) => p.passiveId === 'bulwark_convert'
+        );
+        const bulwarkBonus =
+          bulwark && bulwark.acquiredValue > 0
+            ? Math.round(def * (bulwark.acquiredValue / 100))
+            : 0;
+        const totalDef = def + bulwarkBonus;
+        const effectiveOtherDef = Math.round(totalDef * (1 - piercePct / 100));
+        const splashDmg = Math.max(10, Math.round(rawSplash) - effectiveOtherDef);
+
+        other.hp = Math.max(0, other.hp - splashDmg);
+        other.healBlock = Math.min(other.healBlock, other.hp);
+        actor.totalDamageDealt += splashDmg;
+        skillTotalDamage += splashDmg;
+
+        feedbacks.push(makeFeedback(other.id, `破片 -${splashDmg}`, 'damage'));
+        logs.push(
+          makeLog(
+            round,
+            `隕石の破片が ${other.name} に飛び火！ ${splashDmg} ダメージ！`,
+            'damage',
+            actor
+          )
+        );
+
+        if (other.hp <= 0) {
+          other.alive = false;
+          actor.kills += 1;
+          feedbacks.push(makeFeedback(other.id, 'K.O.', 'ko'));
+          logs.push(
+            makeLog(round, `${other.name} は隕石の破片で倒れた！`, 'ko', actor)
+          );
+          actor = applyKillRewards(actor, skill.itemId, skill.effectTag);
+        }
+
+        working[otherIdx] = other;
+        working[actorIndex] = actor;
+      }
     }
 
     if (

@@ -1548,7 +1548,15 @@ export function decideCpuBattleAction(
               skill.effectTag === 'curse_vulnerable' && e.vulnerableTurns === 0 ? 35 : 0;
             const slowBonus =
               skill.effectTag === 'mirage_flare' && e.slowTurns === 0 ? 25 : 0;
-            totalVal += Math.min(dmg, e.hp) + lethalBonus + vulnBonus + slowBonus;
+            let splashBonus = 0;
+            if (skill.effectTag === 'meteor_splash' && enemies.length > 1) {
+              const hitProb = skill.sureHit
+                ? 1
+                : Math.max(0.05, 1 - getEffectiveAvd(e) / 100);
+              splashBonus = dmg * 0.3 * 0.5 * (enemies.length - 1) * hitProb;
+            }
+            totalVal +=
+              Math.min(dmg, e.hp) + lethalBonus + vulnBonus + slowBonus + splashBonus;
           }
           if (skill.effectTag === 'eternal_nova' && !noHeal) {
             totalVal += Math.min(actor.maxHp - actor.hp, totalVal * 0.3) * 0.85;
@@ -1703,7 +1711,9 @@ export function decideCpuBattleAction(
         score += 32;
       }
       if (skill.effectTag === 'stun_shock' && !isLethal) {
-        score += 36;
+        score +=
+          (enemy.vulnerableTurns === 0 ? 28 : 10) +
+          Math.min(48, enemy.activeSkills.length * 14);
       }
 
       if (

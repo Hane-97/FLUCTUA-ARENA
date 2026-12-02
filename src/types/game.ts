@@ -101,7 +101,8 @@ export interface CatalogItem {
     | 'buff_steal'
     | 'heal_all'
     | 'team_buff'
-    | 'heal_block';
+    | 'heal_block'
+    | 'meteor_splash';
   // Passive specific
   passiveId?:
     | 'desperation'

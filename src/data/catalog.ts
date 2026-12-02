@@ -205,8 +205,9 @@ export const CATALOG: CatalogItem[] = [
     targetType: 'single',
     hitCount: 1,
     effectTag: 'stun_shock',
-    traitLabel: '反映75%·40%CT延長',
-    description: '威力×ATK補正(反映75%)ダメージ。命中時40%の確率で対象の全待機CT+1延長＆1T脆弱(+15%)。',
+    traitLabel: '反映75%·2T脆弱·各40%CT+1',
+    description:
+      '威力×ATK補正(反映75%)ダメージ。命中時、確定で2ターンの脆弱(+15%)を付与し、相手の各スキルそれぞれに40%でCT+1延長（CT0スキルも対象）。',
   },
   {
     id: 'act_weaken_blow',
@@ -509,16 +510,19 @@ export const CATALOG: CatalogItem[] = [
     category: 'active',
     skillCategory: 'magic',
     cost: 23,
-    baseValue: 46,
+    baseValue: 54,
     statScale: 0.9,
     varianceRange: [0.8, 1.25],
+    armorPiercePct: 20,
     unit: '威力',
     cooldown: 3,
     energyChargePct: 12,
     targetType: 'all_enemies',
     hitCount: 1,
-    traitLabel: '全体·乱数80〜125%',
-    description: '敵全員に乱数80〜125%×MAG反映90%の隕石を落とす重全体魔法。CT3のため他スキルと併用推奨。',
+    effectTag: 'meteor_splash',
+    traitLabel: '全体·DEF20%無視·50%飛び火',
+    description:
+      '敵全員に乱数80〜125%×MAG反映90%の隕石（DEF20%無視）。各命中時に他の生存敵それぞれへ50%で20〜40%の破片飛び火（個別DEF20%無視計算）。',
   },
   {
     id: 'act_soul_burst',
@@ -1016,7 +1020,7 @@ export const CATALOG: CatalogItem[] = [
     effectTag: 'mirage_flare',
     traitLabel: '全体·MAG+AVD複合·鈍足',
     description:
-      '魔力と回避力を霧に変えて敵全体を襲う。敵全員に(1+(MAG-10+AVD×0.55)÷18)[反映85%]ダメージ＋1T鈍足。',
+      '魔力と回避力を霧に変えて敵全体を襲う。敵全員に(1+(MAG-10+AVD×0.55)÷18)[反映85%]ダメージ＋2T鈍足。',
   },
 
   // ===== アクティブスキル：エネルギー蓄積奥義（隠しステータス連動） =====
