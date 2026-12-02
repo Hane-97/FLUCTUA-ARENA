@@ -623,83 +623,95 @@ export default function App() {
     setPlayerTeams(pool);
   }, []);
 
-  if (phase === 'SETUP') {
-    return (
-      <SetupScreen
-        playerCount={playerCount}
-        playerNames={playerNames}
-        playerIsCpu={playerIsCpu}
-        teamMode={teamMode}
-        playerTeams={playerTeams}
-        draftTurns={maxDraftTurns}
-        initialPoints={initialPoints}
-        muted={muted}
-        onChangePlayerCount={setPlayerCount}
-        onChangePlayerName={(idx, name) =>
-          setPlayerNames((prev) => {
-            const copy = [...prev];
-            copy[idx] = name;
-            return copy;
-          })
-        }
-        onTogglePlayerCpu={handleTogglePlayerCpu}
-        onChangeTeamMode={setTeamMode}
-        onTogglePlayerTeam={handleTogglePlayerTeam}
-        onRandomizeTeams={handleRandomizeTeams}
-        onApplySoloCpuPreset={handleApplySoloCpuPreset}
-        onApplyLocalPvpPreset={handleApplyLocalPvpPreset}
-        onChangeDraftTurns={setMaxDraftTurns}
-        onChangeInitialPoints={setInitialPoints}
-        onToggleMute={toggleMute}
-        onStartGame={startDraftPhase}
-      />
-    );
-  }
+  const renderPhaseScreen = () => {
+    if (phase === 'SETUP') {
+      return (
+        <SetupScreen
+          playerCount={playerCount}
+          playerNames={playerNames}
+          playerIsCpu={playerIsCpu}
+          teamMode={teamMode}
+          playerTeams={playerTeams}
+          draftTurns={maxDraftTurns}
+          initialPoints={initialPoints}
+          muted={muted}
+          onChangePlayerCount={setPlayerCount}
+          onChangePlayerName={(idx, name) =>
+            setPlayerNames((prev) => {
+              const copy = [...prev];
+              copy[idx] = name;
+              return copy;
+            })
+          }
+          onTogglePlayerCpu={handleTogglePlayerCpu}
+          onChangeTeamMode={setTeamMode}
+          onTogglePlayerTeam={handleTogglePlayerTeam}
+          onRandomizeTeams={handleRandomizeTeams}
+          onApplySoloCpuPreset={handleApplySoloCpuPreset}
+          onApplyLocalPvpPreset={handleApplyLocalPvpPreset}
+          onChangeDraftTurns={setMaxDraftTurns}
+          onChangeInitialPoints={setInitialPoints}
+          onToggleMute={toggleMute}
+          onStartGame={startDraftPhase}
+        />
+      );
+    }
 
-  if (phase === 'DRAFT') {
-    return (
-      <DraftScreen
-        players={players}
-        turn={draftTurn}
-        maxTurns={maxDraftTurns}
-        market={market}
-        selections={selections}
-        muted={muted}
-        onSelectCard={handleSelectCard}
-        onSelectPass={handleSelectPass}
-        onAllPass={handleAllPass}
-        onAdvanceTurn={handleAdvanceDraftTurn}
-        onToggleMute={toggleMute}
-        onEndMatchEarly={handleEndMatchEarly}
-      />
-    );
-  }
+    if (phase === 'DRAFT') {
+      return (
+        <DraftScreen
+          players={players}
+          turn={draftTurn}
+          maxTurns={maxDraftTurns}
+          market={market}
+          selections={selections}
+          muted={muted}
+          onSelectCard={handleSelectCard}
+          onSelectPass={handleSelectPass}
+          onAllPass={handleAllPass}
+          onAdvanceTurn={handleAdvanceDraftTurn}
+          onToggleMute={toggleMute}
+          onEndMatchEarly={handleEndMatchEarly}
+        />
+      );
+    }
 
-  if (phase === 'BATTLE') {
+    if (phase === 'BATTLE') {
+      return (
+        <BattleScreen
+          players={players}
+          round={battleRound}
+          turnOrder={turnOrder}
+          currentActorId={turnOrder[turnPointer]}
+          logs={logs}
+          feedbacks={feedbacks}
+          muted={muted}
+          onExecuteSkill={handleExecuteSkill}
+          onToggleMute={toggleMute}
+          onEndMatchEarly={handleEndMatchEarly}
+        />
+      );
+    }
+
     return (
-      <BattleScreen
+      <ResultScreen
         players={players}
         round={battleRound}
-        turnOrder={turnOrder}
-        currentActorId={turnOrder[turnPointer]}
+        endedEarly={endedEarly}
         logs={logs}
-        feedbacks={feedbacks}
-        muted={muted}
-        onExecuteSkill={handleExecuteSkill}
-        onToggleMute={toggleMute}
-        onEndMatchEarly={handleEndMatchEarly}
+        onRematchSamePlayers={startDraftPhase}
+        onBackToSetup={() => setPhase('SETUP')}
       />
     );
-  }
+  };
 
   return (
-    <ResultScreen
-      players={players}
-      round={battleRound}
-      endedEarly={endedEarly}
-      logs={logs}
-      onRematchSamePlayers={startDraftPhase}
-      onBackToSetup={() => setPhase('SETUP')}
-    />
+    <>
+      <div
+        aria-hidden="true"
+        className="fixed top-0 inset-x-0 h-[env(safe-area-inset-top)] bg-slate-950 z-50 pointer-events-none"
+      />
+      {renderPhaseScreen()}
+    </>
   );
 }

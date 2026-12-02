@@ -66,7 +66,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Bar */}
-      <header className="border-b border-slate-800/80 bg-slate-950/90 px-6 py-4">
+      <header className="border-b border-slate-800/80 bg-slate-950 px-6 pt-[calc(1rem+env(safe-area-inset-top))] pb-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-8">
           <div className="font-[family-name:var(--font-display)] text-2xl font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0">
             FLUCTUA ARENA

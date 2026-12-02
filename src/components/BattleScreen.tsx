@@ -141,7 +141,7 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Bar */}
-      <header className="border-b border-slate-800 bg-slate-950/95 sticky top-0 z-30 px-4 sm:px-6 py-3">
+      <header className="border-b border-slate-800 bg-slate-950 sticky top-0 z-30 px-4 sm:px-6 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <div className="font-[family-name:var(--font-display)] text-xl sm:text-2xl font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0">
             FLUCTUA ARENA

@@ -7,8 +7,13 @@
 }
 
 @layer base {
+  html {
+    background-color: #020617;
+  }
+
   body {
     font-family: var(--font-sans);
+    background-color: #020617;
   }
 }
 

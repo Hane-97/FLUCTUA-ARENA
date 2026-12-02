@@ -195,8 +195,8 @@ export const DraftScreen: React.FC<DraftScreenProps> = ({
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Sticky Top Bar & Turn Action Bar */}
-      <div className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/95 backdrop-blur-md">
-        <header className="px-4 sm:px-6 py-2.5 border-b border-slate-800/70">
+      <div className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950">
+        <header className="px-4 sm:px-6 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 border-b border-slate-800/70">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
             <div className="font-[family-name:var(--font-display)] text-lg sm:text-2xl font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0">
               FLUCTUA ARENA
@@ -255,7 +255,7 @@ export const DraftScreen: React.FC<DraftScreenProps> = ({
         {/* Pinned Turn Progress & Advance Bar */}
         <section
           aria-label="ターン進行コントロール"
-          className="px-4 sm:px-6 py-2 bg-slate-900/90"
+          className="px-4 sm:px-6 py-2 bg-slate-900"
         >
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm min-w-0">
