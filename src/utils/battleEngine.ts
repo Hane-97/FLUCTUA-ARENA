@@ -390,7 +390,7 @@ export function processTurnStart(
       next.retaliationSpdVal = 0;
     }
 
-    // 毒ダメージ（DEF無視・回避不可、重厚なる城壁で半減）
+    // 毒ダメージ（DEF無視・回避不可、重厚なる城壁で半減、毒血転化で無効化＆回復転換）
     if (next.poisonTurns > 0) {
       const hasBulwark = next.passiveSkills.some(
         (pas) => pas.passiveId === 'bulwark_convert'
@@ -399,41 +399,24 @@ export function processTurnStart(
         next.poisonDamage > 0 && hasBulwark
           ? Math.max(1, Math.round(next.poisonDamage * 0.5))
           : next.poisonDamage;
-      next.hp = Math.max(0, next.hp - dmg);
-      next.poisonTurns -= 1;
-      if (dmg > 0) {
-        feedbacks.push(makeFeedback(next.id, `毒 -${dmg}`, 'damage'));
-        logs.push(
-          makeLog(
-            round,
-            `${next.name} は毒により ${dmg} ダメージを受けた（残り${next.poisonTurns}ターン）。`,
-            'damage',
-            next
-          )
-        );
-      }
-      if (next.hp <= 0) {
-        next.alive = false;
-        actorStillAlive = false;
-        feedbacks.push(makeFeedback(next.id, '戦闘不能', 'ko'));
-        logs.push(
-          makeLog(round, `${next.name} は毒で倒れた！`, 'ko', next)
-        );
-        return next;
-      }
-
-      // パッシブ：毒血転化（受けた毒ダメージの数値%を回復に転換）
       const poisonHeal = next.passiveSkills.find(
         (pas) => pas.passiveId === 'poison_heal'
       );
-      if (
-        poisonHeal &&
-        poisonHeal.acquiredValue > 0 &&
-        dmg > 0 &&
-        !hasNoHealPassive(next)
-      ) {
+      next.poisonTurns -= 1;
+
+      if (poisonHeal && poisonHeal.acquiredValue > 0 && dmg > 0) {
         const rawConvert = Math.round(dmg * (poisonHeal.acquiredValue / 100));
-        if (rawConvert > 0) {
+        if (hasNoHealPassive(next)) {
+          feedbacks.push(makeFeedback(next.id, '毒無効', 'buff'));
+          logs.push(
+            makeLog(
+              round,
+              `${next.name} は毒血転化で毒ダメージ（${dmg}）を無効化した（回復不可のため回復なし・残り${next.poisonTurns}ターン）。`,
+              'neutral',
+              next
+            )
+          );
+        } else if (rawConvert > 0) {
           const { actualHeal, absorbed } = applyHealWithBlock(next, rawConvert);
           if (actualHeal > 0) {
             feedbacks.push(
@@ -442,11 +425,11 @@ export function processTurnStart(
             logs.push(
               makeLog(
                 round,
-                `${next.name} の毒血転化！ 毒ダメージを転換し HP を ${actualHeal} 回復${
+                `${next.name} の毒血転化！ 毒ダメージ（${dmg}）を無効化し HP を ${actualHeal} 回復${
                   absorbed > 0
                     ? `（回復阻害に ${absorbed} 吸収・残${next.healBlock}）`
                     : ''
-                }。`,
+                }（残り${next.poisonTurns}ターン）。`,
                 'heal',
                 next
               )
@@ -456,12 +439,55 @@ export function processTurnStart(
             logs.push(
               makeLog(
                 round,
-                `${next.name} の毒血転化（${rawConvert}回復）は回復阻害に吸収された（残阻害 ${next.healBlock}）。`,
+                `${next.name} の毒血転化！ 毒（${dmg}）を無効化したが、回復（${rawConvert}）は回復阻害に吸収された（残阻害 ${next.healBlock}・残り${next.poisonTurns}ターン）。`,
                 'neutral',
                 next
               )
             );
+          } else {
+            feedbacks.push(makeFeedback(next.id, '毒無効', 'buff'));
+            logs.push(
+              makeLog(
+                round,
+                `${next.name} は毒血転化で毒ダメージ（${dmg}）を無効化した（HP満タン・残り${next.poisonTurns}ターン）。`,
+                'heal',
+                next
+              )
+            );
           }
+        } else {
+          feedbacks.push(makeFeedback(next.id, '毒無効', 'buff'));
+          logs.push(
+            makeLog(
+              round,
+              `${next.name} は毒血転化で毒ダメージ（${dmg}）を無効化した（残り${next.poisonTurns}ターン）。`,
+              'buff',
+              next
+            )
+          );
+        }
+      } else {
+        next.hp = Math.max(0, next.hp - dmg);
+        next.healBlock = Math.min(next.healBlock, next.hp);
+        if (dmg > 0) {
+          feedbacks.push(makeFeedback(next.id, `毒 -${dmg}`, 'damage'));
+          logs.push(
+            makeLog(
+              round,
+              `${next.name} は毒により ${dmg} ダメージを受けた（残り${next.poisonTurns}ターン）。`,
+              'damage',
+              next
+            )
+          );
+        }
+        if (next.hp <= 0) {
+          next.alive = false;
+          actorStillAlive = false;
+          feedbacks.push(makeFeedback(next.id, '戦闘不能', 'ko'));
+          logs.push(
+            makeLog(round, `${next.name} は毒で倒れた！`, 'ko', next)
+          );
+          return next;
         }
       }
     }
@@ -1139,7 +1165,7 @@ export function executeSkillAction(
 
     if (skill.effectTag === 'heal_all') {
       const rawHeal =
-        skill.acquiredValue + Math.round(getEffectiveMag(actor) * 0.8);
+        skill.acquiredValue + Math.round(getEffectiveMag(actor) * 0.85);
       let anyActualHeal = false;
       const summaryParts: string[] = [];
 
@@ -1259,135 +1285,12 @@ export function executeSkillAction(
     };
   }
 
-  // 敵全体への純粋デバフ（回復阻害：永続・重複・ダメージなし）
-  if (skill.effectTag === 'heal_block') {
-    const enemyIndices = working
-      .map((p, idx) => ({ p, idx }))
-      .filter(({ p }) => p.alive && isEnemy(actor, p));
-
-    for (const { idx } of enemyIndices) {
-      if (!actor.alive) break;
-      let defender = working[idx];
-      if (!defender.alive) continue;
-
-      const avdChance = skill.sureHit ? 0 : getEffectiveAvd(defender);
-      const evaded = Math.random() * 100 < avdChance;
-
-      if (evaded) {
-        missOccurred = true;
-        const hasEvadeCounter = defender.passiveSkills.some(
-          (p) => p.passiveId === 'evade_counter'
-        );
-        if (hasEvadeCounter && !hasNoBuffPassive(defender)) {
-          defender.evadeBoostReady = true;
-        }
-        working[idx] = defender;
-        feedbacks.push(makeFeedback(defender.id, 'MISS', 'miss'));
-        logs.push(
-          makeLog(
-            round,
-            `${actor.name} の ${skill.name} → ${defender.name} は回避した！`,
-            'miss',
-            actor
-          )
-        );
-
-        const mirageThorns = defender.passiveSkills.find(
-          (p) => p.passiveId === 'mirage_thorns'
-        );
-        if (mirageThorns && mirageThorns.acquiredValue > 0 && actor.alive) {
-          const counterDmg = Math.max(
-            5,
-            Math.round(
-              getEffectiveAvd(defender) * (mirageThorns.acquiredValue / 100)
-            )
-          );
-          actor.hp = Math.max(0, actor.hp - counterDmg);
-          defender.totalDamageDealt += counterDmg;
-          feedbacks.push(
-            makeFeedback(actor.id, `陽炎 -${counterDmg}`, 'damage')
-          );
-          logs.push(
-            makeLog(
-              round,
-              `${defender.name} の陽炎のカウンター！ ${actor.name} に ${counterDmg} の貫通反撃！`,
-              'damage',
-              defender
-            )
-          );
-          if (actor.hp <= 0) {
-            actor.alive = false;
-            defender.kills += 1;
-            feedbacks.push(makeFeedback(actor.id, 'K.O.', 'ko'));
-            logs.push(
-              makeLog(
-                round,
-                `${actor.name} は陽炎のカウンターで倒れた！`,
-                'ko',
-                defender
-              )
-            );
-            const mc = triggerManaCycle(defender);
-            defender = mc.player;
-          }
-          working[idx] = defender;
-          working[actorIndex] = actor;
-        }
-      } else {
-        const blockGain =
-          skill.acquiredValue > 0
-            ? Math.max(1, Math.round(defender.maxHp * (skill.acquiredValue / 1000)))
-            : 0;
-        if (blockGain > 0) {
-          defender.healBlock += blockGain;
-          buffOccurred = true;
-          feedbacks.push(makeFeedback(defender.id, `阻害 +${blockGain}`, 'buff'));
-          logs.push(
-            makeLog(
-              round,
-              `${actor.name} の ${skill.name}！ ${defender.name} に永続回復阻害 ${blockGain} を付与（累計 ${defender.healBlock}）！`,
-              'buff',
-              actor
-            )
-          );
-        } else {
-          logs.push(
-            makeLog(
-              round,
-              `${actor.name} の ${skill.name}！ しかし効果値0のため ${defender.name} に効果はなかった。`,
-              'neutral',
-              actor
-            )
-          );
-        }
-        working[idx] = defender;
-      }
-    }
-
-    actor = finalizeActorSkills(
-      actor,
-      skill.itemId,
-      skill.cooldown,
-      skill.energyChargePct ?? 0
-    );
-    working[actorIndex] = actor;
-
-    return {
-      players: working,
-      logs,
-      feedbacks,
-      hitOccurred,
-      missOccurred,
-      healOccurred,
-      buffOccurred,
-    };
-  }
-
   // 代償：発動前コスト（ソウルバースト：現在HPの10%）
   if (skill.effectTag === 'soul_cost' && actor.hp > 1) {
     const costHp = Math.min(actor.hp - 1, Math.floor(actor.hp * 0.1));
     if (costHp > 0) {
       actor.hp -= costHp;
+      actor.healBlock = Math.min(actor.healBlock, actor.hp);
       feedbacks.push(makeFeedback(actor.id, `代償 -${costHp}`, 'damage'));
       logs.push(
         makeLog(
@@ -1535,8 +1438,9 @@ export function executeSkillAction(
   let remainingBounceEchoHits =
     skill.effectTag === 'chain_bounce' ? extraHits : 0;
 
-  // 1回のスキル行動内で1度だけ発動する被弾時パッシブの重複防止
+  // 1回のスキル行動内で1度だけ発動する被弾時パッシブ等の重複防止
   const onHitTriggeredTargets = new Set<number>();
+  const healBlockAppliedTargets = new Set<number>();
   let executionResetReady = false;
 
   const applyKillRewards = (
@@ -1759,6 +1663,7 @@ export function executeSkillAction(
           )
         );
         actor.hp = Math.max(0, actor.hp - counterDmg);
+        actor.healBlock = Math.min(actor.healBlock, actor.hp);
         defender.totalDamageDealt += counterDmg;
         feedbacks.push(makeFeedback(actor.id, `陽炎 -${counterDmg}`, 'damage'));
         logs.push(
@@ -1810,8 +1715,9 @@ export function executeSkillAction(
       skill.effectTag === 'catastrophe' ? countActiveDebuffs(defender) : 0;
     const debuffSynergyMult = 1 + catastropheDebuffs * 0.35;
 
+    const basePower = skill.effectTag === 'heal_block' ? 18 : skill.acquiredValue;
     let rawBase =
-      (skill.acquiredValue *
+      (basePower *
         statFactor *
         dmgMultiplier *
         varianceMult *
@@ -1854,6 +1760,7 @@ export function executeSkillAction(
 
     hitOccurred = true;
     defender.hp = Math.max(0, defender.hp - finalDamage);
+    defender.healBlock = Math.min(defender.healBlock, defender.hp);
     if (!isSelfHit) {
       actor.totalDamageDealt += finalDamage;
       skillTotalDamage += finalDamage;
@@ -1991,6 +1898,44 @@ export function executeSkillAction(
       );
     }
 
+    if (
+      skill.effectTag === 'heal_block' &&
+      defender.hp > 0 &&
+      !healBlockAppliedTargets.has(defender.id)
+    ) {
+      healBlockAppliedTargets.add(defender.id);
+      const blockGain =
+        skill.acquiredValue > 0
+          ? Math.max(1, Math.round(defender.maxHp * (skill.acquiredValue / 1000)))
+          : 0;
+      const actualGain = Math.min(
+        blockGain,
+        Math.max(0, defender.hp - defender.healBlock)
+      );
+      if (actualGain > 0) {
+        defender.healBlock += actualGain;
+        buffOccurred = true;
+        feedbacks.push(makeFeedback(defender.id, `阻害 +${actualGain}`, 'buff'));
+        logs.push(
+          makeLog(
+            round,
+            `${defender.name} に永続回復阻害 ${actualGain} を付与（累計 ${defender.healBlock}）！`,
+            'buff',
+            actor
+          )
+        );
+      } else if (blockGain > 0) {
+        logs.push(
+          makeLog(
+            round,
+            `${defender.name} の回復阻害はすでに上限（現在HP ${defender.hp}）に達している。`,
+            'neutral',
+            actor
+          )
+        );
+      }
+    }
+
     // 確率40%でCT延長＋1ターン脆弱（スタンショック）
     if (
       skill.effectTag === 'stun_shock' &&
@@ -2035,6 +1980,7 @@ export function executeSkillAction(
       if (roll === 0) {
         const bonus = Math.max(10, Math.round(skill.acquiredValue * 0.5));
         defender.hp = Math.max(0, defender.hp - bonus);
+        defender.healBlock = Math.min(defender.healBlock, defender.hp);
         actor.totalDamageDealt += bonus;
         feedbacks.push(makeFeedback(defender.id, `カオス追撃 -${bonus}`, 'damage'));
         logs.push(
@@ -2387,6 +2333,7 @@ export function executeSkillAction(
 
     if (totalReflect > 0 && actor.alive) {
       actor.hp = Math.max(0, actor.hp - totalReflect);
+      actor.healBlock = Math.min(actor.healBlock, actor.hp);
       defender.totalDamageDealt += totalReflect;
       feedbacks.push(makeFeedback(actor.id, `反射 -${totalReflect}`, 'damage'));
       logs.push(
@@ -2596,6 +2543,7 @@ export function executeSkillAction(
     const recoil = Math.min(actor.hp - 1, Math.floor(actor.maxHp * 0.08));
     if (recoil > 0) {
       actor.hp -= recoil;
+      actor.healBlock = Math.min(actor.healBlock, actor.hp);
       feedbacks.push(makeFeedback(actor.id, `代償 -${recoil}`, 'damage'));
       logs.push(
         makeLog(

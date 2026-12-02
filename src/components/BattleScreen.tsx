@@ -279,6 +279,11 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                 const isTargetable = isEnemyTargetable || isAllyTargetable;
                 const hpRatio =
                   p.maxHp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100)) : 0;
+                const effectiveBlock = Math.min(p.hp, Math.max(0, p.healBlock));
+                const unblockedPctOfHp =
+                  p.hp > 0 ? Math.max(0, ((p.hp - effectiveBlock) / p.hp) * 100) : 0;
+                const blockedPctOfHp =
+                  p.hp > 0 ? Math.min(100, (effectiveBlock / p.hp) * 100) : 0;
                 const playerFeedbacks = feedbacks.filter(
                   (f) => f.playerId === p.id
                 );
@@ -381,19 +386,35 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                         <span className="text-slate-400">HP</span>
                         <span className="font-mono font-bold tabular-nums text-slate-100">
                           {p.hp} / {p.maxHp}
+                          {effectiveBlock > 0 && (
+                            <span className="ml-1.5 text-[11px] font-semibold text-red-400">
+                              (阻害 {effectiveBlock})
+                            </span>
+                          )}
                         </span>
                       </div>
                       <div className="h-2.5 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
                         <div
-                          className={`h-full transition-all duration-300 ${
-                            hpRatio > 50
-                              ? 'bg-emerald-500'
-                              : hpRatio > 25
-                                ? 'bg-amber-500'
-                                : 'bg-rose-500'
-                          }`}
+                          className="h-full flex transition-all duration-300"
                           style={{ width: `${hpRatio}%` }}
-                        />
+                        >
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              hpRatio > 50
+                                ? 'bg-emerald-500'
+                                : hpRatio > 25
+                                  ? 'bg-amber-500'
+                                  : 'bg-rose-400'
+                            }`}
+                            style={{ width: `${unblockedPctOfHp}%` }}
+                          />
+                          {effectiveBlock > 0 && (
+                            <div
+                              className="h-full bg-red-600 transition-all duration-300 border-l border-red-200/80"
+                              style={{ width: `${blockedPctOfHp}%` }}
+                            />
+                          )}
+                        </div>
                       </div>
                     </div>
 

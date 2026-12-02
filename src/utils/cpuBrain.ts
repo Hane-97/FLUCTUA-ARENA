@@ -914,7 +914,7 @@ export function decideCpuDraftSelection(
       counterMult *= 1.4;
     }
     if (enemyHasPoison && item.id === 'pas_poison_heal' && !hasNoHealPassive(player)) {
-      counterMult *= 1.65;
+      counterMult *= 1.9;
     }
 
     // チーム戦時の味方連携・役割補完補正（10種の型の軸は保ちつつ微調整）
@@ -1152,8 +1152,9 @@ function estimateExpectedDamageOnEnemy(
   }
   const debuffSynergyMult = 1 + enemyDebuffs * 0.35;
 
+  const basePower = skill.effectTag === 'heal_block' ? 18 : skill.acquiredValue;
   let perHitRaw =
-    (skill.acquiredValue *
+    (basePower *
       statFactor *
       dmgMult *
       varianceAvg *
@@ -1436,7 +1437,7 @@ export function decideCpuBattleAction(
       let score = 0;
 
       if (skill.effectTag === 'heal_all') {
-        const rawHeal = skill.acquiredValue + getEffectiveMag(actor) * 0.8;
+        const rawHeal = skill.acquiredValue + getEffectiveMag(actor) * 0.85;
         let benefited = 0;
         for (const recipient of allyRecipients) {
           if (hasNoHealPassive(recipient)) continue;
@@ -1498,16 +1499,23 @@ export function decideCpuBattleAction(
       let totalVal = 0;
       if (skill.targetType === 'all_enemies') {
         if (skill.effectTag === 'heal_block') {
-          let effectiveTargets = 0;
           for (const e of enemies) {
+            const dmg = estimateExpectedDamageOnEnemy(actor, e, skill, round);
+            const lethalBonus = dmg >= e.hp * 0.92 ? 190 : 0;
+            totalVal += Math.min(dmg, e.hp) + lethalBonus;
+
             if (hasNoHealPassive(e)) continue;
             const hitProb = skill.sureHit
               ? 1
               : Math.max(0.05, 1 - getEffectiveAvd(e) / 100);
-            const blockGain =
+            const rawBlockGain =
               skill.acquiredValue > 0
                 ? Math.max(1, Math.round(e.maxHp * (skill.acquiredValue / 1000)))
                 : 0;
+            const blockGain = Math.min(
+              rawBlockGain,
+              Math.max(0, e.hp - e.healBlock)
+            );
             const eHasHealing =
               e.activeSkills.some((s) =>
                 [
@@ -1529,12 +1537,8 @@ export function decideCpuBattleAction(
             if (blockGain > 0) {
               const stackDamp = e.healBlock > blockGain * 2 ? 0.55 : 1.0;
               totalVal +=
-                blockGain * (eHasHealing ? 1.85 : 0.65) * hitProb * stackDamp;
-              if (eHasHealing) effectiveTargets += 1;
+                blockGain * (eHasHealing ? 1.7 : 0.6) * hitProb * stackDamp;
             }
-          }
-          if (effectiveTargets === 0 && totalVal <= 0) {
-            totalVal = -100;
           }
         } else {
           for (const e of enemies) {

@@ -491,16 +491,17 @@ export const CATALOG: CatalogItem[] = [
     category: 'active',
     skillCategory: 'magic',
     cost: 16,
-    baseValue: 25,
+    baseValue: 100,
+    statScale: 0.5,
     unit: '阻害値',
     cooldown: 3,
     energyChargePct: 22,
     targetType: 'all_enemies',
     hitCount: 1,
     effectTag: 'heal_block',
-    traitLabel: '全体·永続重複·回復阻害',
+    traitLabel: '全体·微ダメ·永続重複阻害',
     description:
-      '敵全体に永続・重複する回復阻害デバフを付与する（ダメージなし）。数値50で相手の最大HP5%分（整数値）の回復がデバフ解除に吸われる。',
+      '敵全体に控えめな魔法ダメージ（基礎威力18・MAG反映50%）を与え、永続・重複する回復阻害デバフを付与する（阻害は1行動1回・上限は現在HPの100%）。相手の最大HPの「(効果値×0.1)%」分（整数値）の回復がデバフ解除に吸われる。',
   },
   {
     id: 'act_meteor',
@@ -727,7 +728,7 @@ export const CATALOG: CatalogItem[] = [
     category: 'active',
     skillCategory: 'support',
     cost: 15,
-    baseValue: 48,
+    baseValue: 52,
     unit: '全体回復',
     cooldown: 2,
     energyChargePct: 18,
@@ -736,7 +737,7 @@ export const CATALOG: CatalogItem[] = [
     effectTag: 'heal_all',
     traitLabel: '味方全体小回復',
     description:
-      '味方全体（自分含む）のHPを「効果値＋MAG×0.8」回復する。単体回復より1人あたりの回復量は控えめ。',
+      '味方全体（自分含む）のHPを「効果値＋MAG×0.85」回復する。単体回復より1人あたりの回復量は控えめだが、2人同時回復時は単体をやや上回る。',
   },
   {
     id: 'act_rally_aura',
@@ -1131,11 +1132,12 @@ export const CATALOG: CatalogItem[] = [
     name: '毒血転化',
     category: 'passive',
     passiveId: 'poison_heal',
-    cost: 14,
+    cost: 11,
     baseValue: 40,
     unit: '%回復',
-    traitLabel: '毒ダメ回復転換',
-    description: '自分の受けた毒ダメージの「効果値%」分のHPを回復に転換する（毒でHP0になった場合は発動しない）。',
+    traitLabel: '毒ダメ無効＆回復転換',
+    description:
+      '毒ダメージを受けず、本来受ける毒ダメージの「効果値%」分をHP回復に転換する。',
   },
   {
     id: 'pas_thorns',
@@ -1400,7 +1402,6 @@ export function getSkillReferencedStats(item: CatalogItem): StatKey[] {
           return ['MAG', 'AVD'];
       }
     }
-    if (item.effectTag === 'heal_block') return [];
     if (item.skillCategory === 'physical') return ['ATK'];
     if (item.skillCategory === 'magic') return ['MAG'];
     if (
