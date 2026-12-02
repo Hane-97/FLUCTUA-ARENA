@@ -1132,7 +1132,7 @@ export const CATALOG: CatalogItem[] = [
     name: '毒血転化',
     category: 'passive',
     passiveId: 'poison_heal',
-    cost: 11,
+    cost: 16,
     baseValue: 40,
     unit: '%回復',
     traitLabel: '毒ダメ無効＆回復転換',
