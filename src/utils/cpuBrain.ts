@@ -6,8 +6,10 @@ import {
   DraftSelection,
   MarketItemState,
   PlayerState,
+  TeamId,
 } from '../types/game';
 import {
+  areAllies,
   getEffectiveAtk,
   getEffectiveAvd,
   getEffectiveDef,
@@ -15,6 +17,7 @@ import {
   getEffectiveSpd,
   hasNoBuffPassive,
   hasNoHealPassive,
+  isEnemy,
 } from './battleEngine';
 
 const STANDARD_ARCHETYPES: CpuArchetype[] = [
@@ -57,6 +60,7 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       pas_thorns: 1.55,
       pas_reactive_armor: 1.45,
       pas_titan_might: 1.3,
+      pas_poison_heal: 1.05,
     },
     actives: {
       act_shield_bash: 2.5,
@@ -68,6 +72,8 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       act_reflect_barrier: 1.5,
       act_blood_siphon: 1.45,
       act_titan_press: 1.35,
+      act_rally_aura: 0.9,
+      act_healing_wave: 0.75,
     },
   },
   arcane_nova: {
@@ -94,10 +100,12 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       act_chaos_bolt: 1.85,
       act_soul_burst: 1.75,
       act_catastrophe: 1.65,
+      act_heal_block: 1.6,
       act_mana_conduit: 1.5,
       act_firebolt: 1.45,
       act_healing_light: 1.55,
       act_poison_mist: 1.45,
+      act_healing_wave: 0.85,
     },
   },
   titan_hybrid: {
@@ -115,6 +123,7 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       pas_bulwark_convert: 1.7,
       pas_vengeance: 1.6,
       pas_regeneration: 1.3,
+      pas_poison_heal: 1.25,
     },
     actives: {
       act_titan_press: 2.5,
@@ -126,6 +135,8 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       act_buff_steal: 1.55,
       act_gale_slash: 1.45,
       act_fortress_crush: 1.4,
+      act_healing_wave: 0.85,
+      act_rally_aura: 0.85,
     },
   },
   berserk_physical: {
@@ -202,12 +213,14 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       pas_reactive_armor: 1.65,
       pas_mana_cycle: 1.65,
       pas_thorns: 1.55,
+      pas_poison_heal: 1.35,
     },
     actives: {
       act_poison_mist: 2.6,
       act_catastrophe: 2.55,
       act_weaken_blow: 2.2,
       act_curse_pulse: 2.1,
+      act_heal_block: 1.95,
       act_slow_chain: 1.95,
       act_drain_bite: 1.9,
       act_vital_surge: 1.9,
@@ -216,6 +229,8 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       act_iron_guard: 1.6,
       act_chaos_bolt: 1.65,
       act_chain_lightning: 1.5,
+      act_healing_wave: 0.95,
+      act_rally_aura: 0.9,
     },
   },
 
@@ -335,6 +350,7 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       act_acceleration: 1.8,
       act_chain_lightning: 1.75,
       act_iron_guard: 1.75,
+      act_heal_block: 1.45,
     },
   },
 };
@@ -351,17 +367,37 @@ function shuffle<T>(arr: T[]): T[] {
 /**
  * 試合開始時に各CPUへ異なる大まかなビルド方針を割り当てる（約35%の確率でロマンビルドが混ざる）
  */
-export function pickCpuArchetypes(count: number): CpuArchetype[] {
+export function pickCpuArchetypes(
+  count: number,
+  teams?: Array<TeamId | undefined>
+): CpuArchetype[] {
   const stdPool = shuffle(STANDARD_ARCHETYPES);
   const romPool = shuffle(ROMANCE_ARCHETYPES);
   const chosen: CpuArchetype[] = [];
 
   for (let i = 0; i < count; i++) {
+    const myTeam = teams?.[i];
+    const allyArchs = new Set<CpuArchetype>();
+    if (myTeam) {
+      for (let j = 0; j < i; j++) {
+        if (teams?.[j] === myTeam && chosen[j]) {
+          allyArchs.add(chosen[j]);
+        }
+      }
+    }
+
     const pickRomance = romPool.length > 0 && Math.random() < 0.36;
     if (pickRomance) {
-      chosen.push(romPool.shift()!);
-    } else if (stdPool.length > 0) {
-      chosen.push(stdPool.shift()!);
+      const idx = romPool.findIndex((a) => !allyArchs.has(a));
+      if (idx !== -1) {
+        chosen.push(romPool.splice(idx, 1)[0]);
+        continue;
+      }
+    }
+
+    const stdIdx = stdPool.findIndex((a) => !allyArchs.has(a));
+    if (stdIdx !== -1) {
+      chosen.push(stdPool.splice(stdIdx, 1)[0]);
     } else if (romPool.length > 0) {
       chosen.push(romPool.shift()!);
     } else {
@@ -468,23 +504,34 @@ function isAntiSynergy(
     player.activeSkills.some(
       (s) =>
         s.effectTag === 'heal' ||
+        s.effectTag === 'heal_all' ||
         s.effectTag === 'vital_surge' ||
         s.effectTag === 'drain' ||
         s.effectTag === 'blood_siphon' ||
         s.effectTag === 'chrono_reset'
-    ) || player.passiveSkills.some((p) => p.passiveId === 'regeneration');
+    ) ||
+    player.passiveSkills.some(
+      (p) => p.passiveId === 'regeneration' || p.passiveId === 'poison_heal'
+    );
   const hasBuffActive = player.activeSkills.some((s) =>
-    ['iron_guard', 'war_cry', 'acceleration', 'reflect_barrier', 'echo_stance'].includes(
-      s.effectTag ?? ''
-    )
+    [
+      'iron_guard',
+      'war_cry',
+      'acceleration',
+      'reflect_barrier',
+      'echo_stance',
+      'team_buff',
+    ].includes(s.effectTag ?? '')
   );
 
   if (
     noHeal &&
     [
       'act_healing_light',
+      'act_healing_wave',
       'act_vital_surge',
       'pas_regeneration',
+      'pas_poison_heal',
       'act_chrono_reset',
       'act_drain_bite',
       'act_blood_siphon',
@@ -502,6 +549,7 @@ function isAntiSynergy(
       'act_acceleration',
       'act_reflect_barrier',
       'act_echo_stance',
+      'act_rally_aura',
     ].includes(item.id) ||
       ['pas_evade_counter', 'pas_reactive_armor', 'pas_blood_feast'].includes(
         item.id
@@ -593,9 +641,15 @@ export function decideCpuDraftSelection(
   const archetype = maybePivotArchetype(player, allPlayers, market, turn);
   const profile = ARCHETYPE_PROFILES[archetype];
   const turnsLeft = maxTurns - turn + 1;
-  const opponents = allPlayers.filter((p) => p.id !== player.id);
+  const isTeamMode = Boolean(player.team);
+  const allies = isTeamMode
+    ? allPlayers.filter((p) => p.id !== player.id && areAllies(player, p))
+    : [];
+  const opponents = isTeamMode
+    ? allPlayers.filter((p) => isEnemy(player, p))
+    : allPlayers.filter((p) => p.id !== player.id);
 
-  // 相手ビルド傾向
+  // 相手ビルド傾向（チーム戦では相手チームのみを観察）
   const enemyHasHighDef = opponents.some(
     (o) =>
       o.statPurchases.DEF >= 2 ||
@@ -610,6 +664,56 @@ export function decideCpuDraftSelection(
         (p) => p.passiveId === 'velocity_evade' || p.passiveId === 'mirage_thorns'
       )
   );
+  const enemyHasBuffs = opponents.some((o) =>
+    o.activeSkills.some((s) =>
+      [
+        'iron_guard',
+        'war_cry',
+        'acceleration',
+        'reflect_barrier',
+        'echo_stance',
+        'team_buff',
+      ].includes(s.effectTag ?? '')
+    )
+  );
+  const enemyHasHeal = opponents.some(
+    (o) =>
+      !hasNoHealPassive(o) &&
+      (o.activeSkills.some((s) =>
+        [
+          'heal',
+          'heal_all',
+          'vital_surge',
+          'drain',
+          'blood_siphon',
+          'chrono_reset',
+          'eternal_nova',
+        ].includes(s.effectTag ?? '')
+      ) ||
+        o.passiveSkills.some((p) => p.passiveId === 'regeneration'))
+  );
+  const enemyHasPoison = opponents.some((o) =>
+    o.activeSkills.some(
+      (s) => s.effectTag === 'poison' || s.effectTag === 'chaos_proc'
+    )
+  );
+
+  const ally = allies[0];
+  const allyPhysicalCount = ally
+    ? ally.activeSkills.filter((s) => s.skillCategory === 'physical').length
+    : 0;
+  const allyMagicCount = ally
+    ? ally.activeSkills.filter((s) => s.skillCategory === 'magic').length
+    : 0;
+  const allyCanReceiveHeal = ally ? !hasNoHealPassive(ally) : false;
+  const allyCanReceiveBuff = ally ? !hasNoBuffPassive(ally) : false;
+  const allyIsOffensive = ally
+    ? ally.cpuArchetype === 'berserk_physical' ||
+      ally.cpuArchetype === 'arcane_nova' ||
+      ally.cpuArchetype === 'romance_echo_barrage' ||
+      ally.cpuArchetype === 'romance_glass_sonic' ||
+      ally.activeSkills.some((s) => s.skillCategory !== 'support')
+    : false;
 
   const ownedActives = player.activeSkills.length;
   const ownedPassives = player.passiveSkills.length;
@@ -759,6 +863,7 @@ export function decideCpuDraftSelection(
             'chaos_proc',
             'iron_breaker',
             'stun_shock',
+            'heal_block',
           ].includes(s.effectTag ?? '')
         ).length;
         if (debuffSkillCount >= 2) buildNeedMult *= 1.45;
@@ -802,6 +907,79 @@ export function decideCpuDraftSelection(
     if (enemyHasHighAvd && item.sureHit) {
       counterMult *= 1.3;
     }
+    if (isTeamMode && enemyHasBuffs && item.id === 'act_buff_steal') {
+      counterMult *= 1.22;
+    }
+    if (enemyHasHeal && item.id === 'act_heal_block') {
+      counterMult *= 1.4;
+    }
+    if (enemyHasPoison && item.id === 'pas_poison_heal' && !hasNoHealPassive(player)) {
+      counterMult *= 1.65;
+    }
+
+    // チーム戦時の味方連携・役割補完補正（10種の型の軸は保ちつつ微調整）
+    let teamSynergyMult = 1.0;
+    if (isTeamMode && ally) {
+      const allyHasSameSkill =
+        (item.category === 'active' &&
+          ally.activeSkills.some((s) => s.itemId === item.id)) ||
+        (item.category === 'passive' &&
+          ally.passiveSkills.some((p) => p.itemId === item.id));
+      if (allyHasSameSkill) {
+        teamSynergyMult *= 0.65;
+      }
+
+      if (item.category === 'active' && item.skillCategory !== 'support') {
+        if (
+          allyPhysicalCount > allyMagicCount &&
+          (item.skillCategory === 'magic' || item.skillCategory === 'special')
+        ) {
+          teamSynergyMult *= 1.12;
+        } else if (
+          allyMagicCount > allyPhysicalCount &&
+          (item.skillCategory === 'physical' || item.skillCategory === 'special')
+        ) {
+          teamSynergyMult *= 1.12;
+        }
+      }
+
+      if (
+        allyCanReceiveHeal &&
+        (item.id === 'act_healing_light' || item.id === 'act_vital_surge')
+      ) {
+        teamSynergyMult *= 1.22;
+      }
+      if (allyCanReceiveHeal && item.id === 'act_healing_wave') {
+        teamSynergyMult *= 1.85;
+      }
+
+      if (allyCanReceiveBuff && allyIsOffensive) {
+        if (item.id === 'act_echo_stance' || item.id === 'act_war_cry') {
+          teamSynergyMult *= 1.2;
+        } else if (item.id === 'act_iron_guard' || item.id === 'act_reflect_barrier') {
+          teamSynergyMult *= 1.12;
+        }
+      }
+      if (allyCanReceiveBuff && item.id === 'act_rally_aura') {
+        teamSynergyMult *= 1.9;
+      }
+
+      if (
+        [
+          'act_curse_pulse',
+          'act_armor_break',
+          'act_weaken_blow',
+          'act_slow_chain',
+          'act_heal_block',
+        ].includes(item.id)
+      ) {
+        teamSynergyMult *= 1.15;
+      }
+
+      if (item.targetType === 'random_all' && !profile.isRomance) {
+        teamSynergyMult *= 0.72;
+      }
+    }
 
     // 他CPUが同じターンに既に選んだカードは少し避けて多様性を出す
     const diversityMult = pickedThisTurn.has(item.id) ? 0.58 : 1.0;
@@ -819,6 +997,7 @@ export function decideCpuDraftSelection(
       marketMult *
       buildNeedMult *
       counterMult *
+      teamSynergyMult *
       diversityMult *
       budgetFit *
       jitter;
@@ -969,6 +1148,7 @@ function estimateExpectedDamageOnEnemy(
     if (enemy.vulnerableTurns > 0) enemyDebuffs += 1;
     if (enemy.defReduction > 0) enemyDebuffs += 1;
     if (enemy.recklessTurns > 0) enemyDebuffs += 1;
+    if (enemy.healBlock > 0) enemyDebuffs += 1;
   }
   const debuffSynergyMult = 1 + enemyDebuffs * 0.35;
 
@@ -1026,6 +1206,7 @@ function getEnemyThreatScore(enemy: PlayerState): number {
   const sustain = enemy.activeSkills.some(
     (s) =>
       s.effectTag === 'heal' ||
+      s.effectTag === 'heal_all' ||
       s.effectTag === 'vital_surge' ||
       s.effectTag === 'drain' ||
       s.effectTag === 'blood_siphon'
@@ -1059,10 +1240,14 @@ export function decideCpuBattleAction(
     return { skillId: null, targetId: null };
   }
 
-  const enemies = allPlayers.filter((p) => p.alive && p.id !== actor.id);
+  const isTeamMode = Boolean(actor.team);
+  const enemies = allPlayers.filter((p) => p.alive && isEnemy(actor, p));
   if (enemies.length === 0) {
     return { skillId: null, targetId: null };
   }
+  const allies = isTeamMode
+    ? allPlayers.filter((p) => p.alive && p.id !== actor.id && areAllies(actor, p))
+    : [];
 
   const avgEnemyHp =
     enemies.reduce((sum, e) => sum + e.hp, 0) / Math.max(1, enemies.length);
@@ -1091,70 +1276,197 @@ export function decideCpuBattleAction(
 
   for (const skill of usable) {
     if (skill.targetType === 'self') {
-      let score = 0;
+      const canTargetAlly =
+        isTeamMode && skill.effectTag !== 'chrono_reset' && allies.length > 0;
+      const recipients = canTargetAlly ? [actor, ...allies] : [actor];
 
-      if (skill.effectTag === 'heal') {
-        if (noHeal || actor.hp >= actor.maxHp * 0.92) {
-          score = -100;
-        } else {
-          const rawHeal = skill.acquiredValue + getEffectiveMag(actor) * 1.5;
+      let bestSelfScore = -Infinity;
+      let bestSelfTargetId: number | null = null;
+
+      for (const recipient of recipients) {
+        const isAllyRecipient = recipient.id !== actor.id;
+        const rNoHeal = hasNoHealPassive(recipient);
+        const rNoBuff = hasNoBuffPassive(recipient);
+        const rHpRatio = recipient.maxHp > 0 ? recipient.hp / recipient.maxHp : 1;
+        const rHasAttackReady =
+          recipient.id === actor.id
+            ? hasReadyAttackNextTurn
+            : recipient.activeSkills.some(
+                (s) =>
+                  s.skillCategory !== 'support' &&
+                  s.remainingCooldown <= 1 &&
+                  (!s.maxEnergy || (s.currentEnergy ?? 0) >= s.maxEnergy)
+              );
+
+        let score = 0;
+
+        if (skill.effectTag === 'heal') {
+          if (rNoHeal || recipient.hp >= recipient.maxHp * 0.92) {
+            score = -100;
+          } else {
+            const rawHeal = skill.acquiredValue + getEffectiveMag(actor) * 1.5;
+            const effectiveHeal = Math.min(rawHeal, recipient.maxHp - recipient.hp);
+            const urgency =
+              rHpRatio <= 0.4
+                ? isAllyRecipient
+                  ? 2.65
+                  : 2.4
+                : rHpRatio <= 0.65
+                  ? 1.55
+                  : 0.7;
+            score = effectiveHeal * urgency;
+          }
+        } else if (skill.effectTag === 'vital_surge') {
+          if (rNoHeal || recipient.hp >= recipient.maxHp * 0.92) {
+            score = -100;
+          } else {
+            const rawHeal =
+              recipient.maxHp * (skill.acquiredValue / 100) +
+              getEffectiveDef(actor) * 2;
+            const effectiveHeal = Math.min(rawHeal, recipient.maxHp - recipient.hp);
+            const urgency =
+              rHpRatio <= 0.42
+                ? isAllyRecipient
+                  ? 2.65
+                  : 2.4
+                : rHpRatio <= 0.68
+                  ? 1.6
+                  : 0.75;
+            score = effectiveHeal * urgency;
+          }
+        } else if (skill.effectTag === 'chrono_reset') {
+          const rawHeal = noHeal ? 0 : skill.acquiredValue + getEffectiveMag(actor) * 1.5;
           const effectiveHeal = Math.min(rawHeal, actor.maxHp - actor.hp);
-          const urgency = hpRatio <= 0.4 ? 2.4 : hpRatio <= 0.65 ? 1.55 : 0.7;
-          score = effectiveHeal * urgency;
+          const coolingCount = actor.activeSkills.filter(
+            (s) => s.itemId !== skill.itemId && s.remainingCooldown > 0
+          ).length;
+          score =
+            effectiveHeal * (hpRatio <= 0.5 ? 2.0 : 1.1) +
+            coolingCount * 75 +
+            (noBuff ? 0 : 70);
+        } else if (skill.effectTag === 'iron_guard') {
+          if (rNoBuff || recipient.ironGuardTurns > 1) {
+            score = -100;
+          } else {
+            const allyBias = isAllyRecipient && rHpRatio < hpRatio ? 1.15 : 1.0;
+            score =
+              (skill.acquiredValue * 2.4 + 30) *
+              (rHpRatio < 0.75 ? 1.25 : 0.95) *
+              allyBias;
+          }
+        } else if (skill.effectTag === 'reflect_barrier') {
+          if (rNoBuff || recipient.reflectBarrierTurns > 1) {
+            score = -100;
+          } else {
+            const allyBias = isAllyRecipient && rHpRatio < hpRatio ? 1.12 : 1.0;
+            score =
+              skill.acquiredValue *
+              2.0 *
+              (enemies.length >= 2 ? 1.2 : 0.95) *
+              allyBias;
+          }
+        } else if (skill.effectTag === 'acceleration') {
+          if (rNoBuff || recipient.accelTurns > 1) {
+            score = -100;
+          } else {
+            score = skill.acquiredValue * 1.8 + 20;
+            if (isAllyRecipient) {
+              const allyHasSpdSynergy =
+                recipient.passiveSkills.some(
+                  (p) => p.passiveId === 'velocity_evade' || p.passiveId === 'mirage_thorns'
+                ) ||
+                recipient.activeSkills.some(
+                  (s) => s.scalingStat === 'SPD' || s.scalingStat === 'AVD'
+                );
+              if (allyHasSpdSynergy) score *= 1.18;
+            }
+          }
+        } else if (skill.effectTag === 'war_cry') {
+          if (rNoBuff || !rHasAttackReady || recipient.warCryTurns > 0) {
+            score = -100;
+          } else {
+            const rPower = Math.max(
+              getEffectiveAtk(recipient),
+              getEffectiveMag(recipient)
+            );
+            const myPower = Math.max(getEffectiveAtk(actor), getEffectiveMag(actor));
+            const powerBoost =
+              isAllyRecipient && rPower > myPower
+                ? Math.min(1.45, 1 + (rPower - myPower) / 45)
+                : 1.0;
+            score = skill.acquiredValue * 1.7 * powerBoost;
+          }
+        } else if (skill.effectTag === 'echo_stance') {
+          if (rNoBuff || !rHasAttackReady || recipient.echoStanceTurns > 0) {
+            score = -100;
+          } else {
+            const rPower = Math.max(
+              getEffectiveAtk(recipient),
+              getEffectiveMag(recipient)
+            );
+            const myPower = Math.max(getEffectiveAtk(actor), getEffectiveMag(actor));
+            const powerBoost =
+              isAllyRecipient && rPower > myPower
+                ? Math.min(1.5, 1 + (rPower - myPower) / 40)
+                : 1.0;
+            score = (skill.acquiredValue * 2.1 + 40) * powerBoost;
+          }
         }
-      } else if (skill.effectTag === 'vital_surge') {
-        if (noHeal || actor.hp >= actor.maxHp * 0.92) {
-          score = -100;
-        } else {
-          const rawHeal =
-            actor.maxHp * (skill.acquiredValue / 100) + getEffectiveDef(actor) * 2;
-          const effectiveHeal = Math.min(rawHeal, actor.maxHp - actor.hp);
-          const urgency = hpRatio <= 0.42 ? 2.4 : hpRatio <= 0.68 ? 1.6 : 0.75;
-          score = effectiveHeal * urgency;
-        }
-      } else if (skill.effectTag === 'chrono_reset') {
-        const rawHeal = noHeal ? 0 : skill.acquiredValue + getEffectiveMag(actor) * 1.5;
-        const effectiveHeal = Math.min(rawHeal, actor.maxHp - actor.hp);
-        const coolingCount = actor.activeSkills.filter(
-          (s) => s.itemId !== skill.itemId && s.remainingCooldown > 0
-        ).length;
-        score =
-          effectiveHeal * (hpRatio <= 0.5 ? 2.0 : 1.1) +
-          coolingCount * 75 +
-          (noBuff ? 0 : 70);
-      } else if (skill.effectTag === 'iron_guard') {
-        if (noBuff || actor.ironGuardTurns > 1) {
-          score = -100;
-        } else {
-          score = (skill.acquiredValue * 2.4 + 30) * (hpRatio < 0.75 ? 1.25 : 0.95);
-        }
-      } else if (skill.effectTag === 'reflect_barrier') {
-        if (noBuff || actor.reflectBarrierTurns > 1) {
-          score = -100;
-        } else {
-          score = skill.acquiredValue * 2.0 * (enemies.length >= 2 ? 1.2 : 0.95);
-        }
-      } else if (skill.effectTag === 'acceleration') {
-        if (noBuff || actor.accelTurns > 1) {
-          score = -100;
-        } else {
-          score = skill.acquiredValue * 1.8 + 20;
-        }
-      } else if (skill.effectTag === 'war_cry') {
-        if (noBuff || !hasReadyAttackNextTurn || actor.warCryTurns > 0) {
-          score = -100;
-        } else {
-          score = skill.acquiredValue * 1.7;
-        }
-      } else if (skill.effectTag === 'echo_stance') {
-        if (noBuff || !hasReadyAttackNextTurn || actor.echoStanceTurns > 0) {
-          score = -100;
-        } else {
-          score = skill.acquiredValue * 2.1 + 40;
+
+        if (score > bestSelfScore) {
+          bestSelfScore = score;
+          bestSelfTargetId = canTargetAlly ? recipient.id : null;
         }
       }
 
       if (hasUnchargedUltimate && !skill.maxEnergy) {
+        bestSelfScore += (skill.energyChargePct ?? 0) * 1.6;
+      }
+
+      if (bestSelfScore > bestScore) {
+        bestScore = bestSelfScore;
+        bestSkillId = skill.itemId;
+        bestTargetId = bestSelfTargetId;
+      }
+      continue;
+    }
+
+    if (skill.targetType === 'all_allies') {
+      const allyRecipients = [actor, ...allies];
+      let score = 0;
+
+      if (skill.effectTag === 'heal_all') {
+        const rawHeal = skill.acquiredValue + getEffectiveMag(actor) * 0.8;
+        let benefited = 0;
+        for (const recipient of allyRecipients) {
+          if (hasNoHealPassive(recipient)) continue;
+          const rHpRatio =
+            recipient.maxHp > 0 ? recipient.hp / recipient.maxHp : 1;
+          if (recipient.hp >= recipient.maxHp * 0.92 && recipient.healBlock === 0) {
+            continue;
+          }
+          const effectiveHeal = Math.min(
+            rawHeal,
+            Math.max(0, recipient.maxHp - recipient.hp) + recipient.healBlock
+          );
+          if (effectiveHeal <= 0) continue;
+          const urgency =
+            rHpRatio <= 0.4 ? 2.55 : rHpRatio <= 0.65 ? 1.55 : 0.75;
+          score += effectiveHeal * urgency;
+          benefited += 1;
+        }
+        if (benefited === 0) score = -100;
+      } else if (skill.effectTag === 'team_buff') {
+        let benefited = 0;
+        for (const recipient of allyRecipients) {
+          if (hasNoBuffPassive(recipient) || recipient.rallyTurns > 1) continue;
+          score += skill.acquiredValue * 2.1 + 26;
+          benefited += 1;
+        }
+        if (benefited === 0) score = -100;
+      }
+
+      if (hasUnchargedUltimate && !skill.maxEnergy && score > -50) {
         score += (skill.energyChargePct ?? 0) * 1.6;
       }
 
@@ -1185,21 +1497,62 @@ export function decideCpuBattleAction(
     ) {
       let totalVal = 0;
       if (skill.targetType === 'all_enemies') {
-        for (const e of enemies) {
-          const dmg = estimateExpectedDamageOnEnemy(actor, e, skill, round);
-          const lethalBonus = dmg >= e.hp * 0.92 ? 190 : 0;
-          const vulnBonus =
-            skill.effectTag === 'curse_vulnerable' && e.vulnerableTurns === 0 ? 35 : 0;
-          const slowBonus =
-            skill.effectTag === 'mirage_flare' && e.slowTurns === 0 ? 25 : 0;
-          totalVal += Math.min(dmg, e.hp) + lethalBonus + vulnBonus + slowBonus;
-        }
-        if (skill.effectTag === 'eternal_nova' && !noHeal) {
-          totalVal += Math.min(actor.maxHp - actor.hp, totalVal * 0.3) * 0.85;
-        }
-        if (skill.effectTag === 'soul_cost') {
-          const selfCost = Math.floor(actor.hp * 0.1);
-          totalVal -= selfCost * (hpRatio < 0.35 ? 1.8 : 0.7);
+        if (skill.effectTag === 'heal_block') {
+          let effectiveTargets = 0;
+          for (const e of enemies) {
+            if (hasNoHealPassive(e)) continue;
+            const hitProb = skill.sureHit
+              ? 1
+              : Math.max(0.05, 1 - getEffectiveAvd(e) / 100);
+            const blockGain =
+              skill.acquiredValue > 0
+                ? Math.max(1, Math.round(e.maxHp * (skill.acquiredValue / 1000)))
+                : 0;
+            const eHasHealing =
+              e.activeSkills.some((s) =>
+                [
+                  'heal',
+                  'heal_all',
+                  'vital_surge',
+                  'drain',
+                  'blood_siphon',
+                  'chrono_reset',
+                  'eternal_nova',
+                ].includes(s.effectTag ?? '')
+              ) ||
+              e.passiveSkills.some(
+                (p) =>
+                  p.passiveId === 'regeneration' ||
+                  p.passiveId === 'poison_heal' ||
+                  p.passiveId === 'kill_triumph'
+              );
+            if (blockGain > 0) {
+              const stackDamp = e.healBlock > blockGain * 2 ? 0.55 : 1.0;
+              totalVal +=
+                blockGain * (eHasHealing ? 1.85 : 0.65) * hitProb * stackDamp;
+              if (eHasHealing) effectiveTargets += 1;
+            }
+          }
+          if (effectiveTargets === 0 && totalVal <= 0) {
+            totalVal = -100;
+          }
+        } else {
+          for (const e of enemies) {
+            const dmg = estimateExpectedDamageOnEnemy(actor, e, skill, round);
+            const lethalBonus = dmg >= e.hp * 0.92 ? 190 : 0;
+            const vulnBonus =
+              skill.effectTag === 'curse_vulnerable' && e.vulnerableTurns === 0 ? 35 : 0;
+            const slowBonus =
+              skill.effectTag === 'mirage_flare' && e.slowTurns === 0 ? 25 : 0;
+            totalVal += Math.min(dmg, e.hp) + lethalBonus + vulnBonus + slowBonus;
+          }
+          if (skill.effectTag === 'eternal_nova' && !noHeal) {
+            totalVal += Math.min(actor.maxHp - actor.hp, totalVal * 0.3) * 0.85;
+          }
+          if (skill.effectTag === 'soul_cost') {
+            const selfCost = Math.floor(actor.hp * 0.1);
+            totalVal -= selfCost * (hpRatio < 0.35 ? 1.8 : 0.7);
+          }
         }
       } else if (skill.targetType === 'random_enemies') {
         const avgDmg =
@@ -1209,7 +1562,7 @@ export function decideCpuBattleAction(
           ) / enemies.length;
         totalVal = avgDmg;
       } else {
-        const selfHitProb = 1 / (enemies.length + 1);
+        const totalTargets = enemies.length + allies.length + 1;
         const avgEnemyDmg =
           enemies.reduce(
             (sum, e) => sum + estimateExpectedDamageOnEnemy(actor, e, skill, round),
@@ -1221,9 +1574,22 @@ export function decideCpuBattleAction(
           : hpRatio < 0.45
             ? 2.6
             : 1.35;
+        let allyPenalty = 0;
+        for (const allyUnit of allies) {
+          const allyDmg = estimateExpectedDamageOnEnemy(actor, allyUnit, skill, round);
+          const allyHpRatio =
+            allyUnit.maxHp > 0 ? allyUnit.hp / allyUnit.maxHp : 1;
+          const allyPenaltyMult = isGambler
+            ? 0.8
+            : allyHpRatio < 0.45
+              ? 2.4
+              : 1.25;
+          allyPenalty += (allyDmg / totalTargets) * allyPenaltyMult;
+        }
         totalVal =
-          avgEnemyDmg * (1 - selfHitProb) -
-          selfDmg * selfHitProb * selfPenaltyMult;
+          avgEnemyDmg * (enemies.length / totalTargets) -
+          (selfDmg / totalTargets) * selfPenaltyMult -
+          allyPenalty;
       }
 
       if (hasUnchargedUltimate && !skill.maxEnergy) {
@@ -1311,6 +1677,7 @@ export function decideCpuBattleAction(
         if (enemy.accelTurns > 0) stealValue += 50;
         if (enemy.reflectBarrierTurns > 0) stealValue += 85;
         if (enemy.echoStanceTurns > 0) stealValue += 70;
+        if (enemy.rallyTurns > 0) stealValue += 45;
         if (enemy.reactiveArmorTurns > 0) stealValue += 35;
         if (enemy.retaliationSpdTurns > 0) stealValue += 30;
         if (enemy.evadeBoostReady) stealValue += 35;
@@ -1368,19 +1735,25 @@ export function decideCpuBattleAction(
         score += (skill.energyChargePct ?? 0) * 1.5;
       }
 
-      // 漁夫の利警戒：3人以上の乱戦で他が削れている中、高HP・無傷のまま残っている相手を牽制する
+      // 個人戦は漁夫の利警戒（無傷牽制）、チーム戦は逆に削れた敵へフォーカスして人数有利を作る
       if (enemies.length >= 2 && !isLethal) {
         const enemyHpRatio = enemy.hp / Math.max(1, enemy.maxHp);
-        if (lowestEnemyHpRatio < 0.88) {
-          if (enemyHpRatio >= 0.94) {
-            score += 48;
-          } else if (enemyHpRatio >= 0.82) {
-            score += 22;
+        if (isTeamMode && allies.length > 0) {
+          if (enemyHpRatio < 0.8) {
+            score += (1 - enemyHpRatio) * 85;
           }
-        }
-        const hpLead = enemy.hp - avgEnemyHp;
-        if (hpLead > 0) {
-          score += Math.min(85, hpLead * 0.14);
+        } else {
+          if (lowestEnemyHpRatio < 0.88) {
+            if (enemyHpRatio >= 0.94) {
+              score += 48;
+            } else if (enemyHpRatio >= 0.82) {
+              score += 22;
+            }
+          }
+          const hpLead = enemy.hp - avgEnemyHp;
+          if (hpLead > 0) {
+            score += Math.min(85, hpLead * 0.14);
+          }
         }
       }
 

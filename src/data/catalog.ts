@@ -486,6 +486,23 @@ export const CATALOG: CatalogItem[] = [
     description: '敵全体に控えめ魔法ダメージ（MAG反映65%）＋2ターンの間、敵全員の被ダメージを+20%増加させる。',
   },
   {
+    id: 'act_heal_block',
+    name: '枯渇の呪霧',
+    category: 'active',
+    skillCategory: 'magic',
+    cost: 16,
+    baseValue: 25,
+    unit: '阻害値',
+    cooldown: 3,
+    energyChargePct: 22,
+    targetType: 'all_enemies',
+    hitCount: 1,
+    effectTag: 'heal_block',
+    traitLabel: '全体·永続重複·回復阻害',
+    description:
+      '敵全体に永続・重複する回復阻害デバフを付与する（ダメージなし）。数値50で相手の最大HP5%分（整数値）の回復がデバフ解除に吸われる。',
+  },
+  {
     id: 'act_meteor',
     name: 'メテオストライク',
     category: 'active',
@@ -703,6 +720,40 @@ export const CATALOG: CatalogItem[] = [
     effectTag: 'echo_stance',
     traitLabel: '多段化バフ',
     description: '2ターンの間、全ての攻撃スキルの攻撃回数が＋1回され、1ヒットの威力が効果値%になる。',
+  },
+  {
+    id: 'act_healing_wave',
+    name: 'ヒーリングウェーブ',
+    category: 'active',
+    skillCategory: 'support',
+    cost: 15,
+    baseValue: 48,
+    unit: '全体回復',
+    cooldown: 2,
+    energyChargePct: 18,
+    targetType: 'all_allies',
+    hitCount: 1,
+    effectTag: 'heal_all',
+    traitLabel: '味方全体小回復',
+    description:
+      '味方全体（自分含む）のHPを「効果値＋MAG×0.8」回復する。単体回復より1人あたりの回復量は控えめ。',
+  },
+  {
+    id: 'act_rally_aura',
+    name: '戦陣の鼓舞',
+    category: 'active',
+    skillCategory: 'support',
+    cost: 14,
+    baseValue: 18,
+    unit: '%',
+    cooldown: 3,
+    energyChargePct: 18,
+    targetType: 'all_allies',
+    hitCount: 1,
+    effectTag: 'team_buff',
+    traitLabel: '味方全体微バフ',
+    description:
+      '2ターンの間、味方全体（自分含む）のATK・MAGを＋効果値%、DEFを＋(効果値×0.8)強化する。単体バフより効果は控えめ。',
   },
 
   // ===== アクティブスキル：確率連続多段 =====
@@ -1067,12 +1118,24 @@ export const CATALOG: CatalogItem[] = [
     id: 'pas_regeneration',
     name: '再生の息吹',
     category: 'passive',
+    effectTag: undefined,
     passiveId: 'regeneration',
     cost: 18,
     baseValue: 18,
     unit: '回復',
     traitLabel: '毎ターン回復',
     description: '自分のターン開始時、HPを効果値分回復する。',
+  },
+  {
+    id: 'pas_poison_heal',
+    name: '毒血転化',
+    category: 'passive',
+    passiveId: 'poison_heal',
+    cost: 14,
+    baseValue: 40,
+    unit: '%回復',
+    traitLabel: '毒ダメ回復転換',
+    description: '自分の受けた毒ダメージの「効果値%」分のHPを回復に転換する（毒でHP0になった場合は発動しない）。',
   },
   {
     id: 'pas_thorns',
@@ -1310,6 +1373,7 @@ const DEBUFF_EFFECT_TAGS = new Set<NonNullable<CatalogItem['effectTag']>>([
   'iron_breaker',
   'mirage_flare',
   'chaos_proc',
+  'heal_block',
 ]);
 
 export function getSkillReferencedStats(item: CatalogItem): StatKey[] {
@@ -1336,9 +1400,14 @@ export function getSkillReferencedStats(item: CatalogItem): StatKey[] {
           return ['MAG', 'AVD'];
       }
     }
+    if (item.effectTag === 'heal_block') return [];
     if (item.skillCategory === 'physical') return ['ATK'];
     if (item.skillCategory === 'magic') return ['MAG'];
-    if (item.effectTag === 'heal' || item.effectTag === 'chrono_reset') {
+    if (
+      item.effectTag === 'heal' ||
+      item.effectTag === 'heal_all' ||
+      item.effectTag === 'chrono_reset'
+    ) {
       return ['MAG'];
     }
     if (item.effectTag === 'vital_surge') return ['HP', 'DEF'];

@@ -78,6 +78,7 @@ export const DraftScreen: React.FC<DraftScreenProps> = ({
   const [chartItemId, setChartItemId] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
 
+  const isTeamMode = players.some((p) => Boolean(p.team));
   const readyCount = players.filter((p) => selections[p.id] !== null).length;
   const allReady = readyCount === players.length;
 
@@ -175,9 +176,19 @@ export const DraftScreen: React.FC<DraftScreenProps> = ({
     if (item.targetType === 'single') return '敵単体';
     if (item.targetType === 'all_enemies') return '敵全体';
     if (item.targetType === 'random_enemies') return '敵ランダム';
-    if (item.targetType === 'random_all') return '自分含むランダム';
+    if (item.targetType === 'random_all') {
+      return isTeamMode ? '敵味方ランダム' : '自分含むランダム';
+    }
     if (item.targetType === 'chaos') return '完全ランダム';
-    if (item.targetType === 'self') return '自身';
+    if (item.targetType === 'all_allies') {
+      return isTeamMode ? '味方全体' : '自身';
+    }
+    if (item.targetType === 'self') {
+      if (isTeamMode) {
+        return item.effectTag === 'chrono_reset' ? '自身専用' : '自分 / 味方単体';
+      }
+      return '自身';
+    }
     return '';
   };
 
@@ -360,12 +371,23 @@ export const DraftScreen: React.FC<DraftScreenProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span
                       className={`px-2 py-0.5 rounded text-xs font-bold font-mono shrink-0 ${p.color.bgSoftClass}`}
                     >
                       {p.color.shortLabel}
                     </span>
+                    {p.team && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold shrink-0 ${
+                          p.team === 'A'
+                            ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300'
+                            : 'bg-orange-500/20 border-orange-400/50 text-orange-300'
+                        }`}
+                      >
+                        TEAM {p.team}
+                      </span>
+                    )}
                     <span className="font-semibold text-sm text-slate-100 truncate">
                       {p.name}
                     </span>
@@ -906,6 +928,17 @@ export const DraftScreen: React.FC<DraftScreenProps> = ({
                 >
                   {inspectedPlayer.color.shortLabel}
                 </span>
+                {inspectedPlayer.team && (
+                  <span
+                    className={`px-2 py-0.5 rounded border text-xs font-mono font-bold ${
+                      inspectedPlayer.team === 'A'
+                        ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300'
+                        : 'bg-orange-500/20 border-orange-400/50 text-orange-300'
+                    }`}
+                  >
+                    TEAM {inspectedPlayer.team}
+                  </span>
+                )}
                 <h3 className="text-lg font-bold text-slate-50">
                   {inspectedPlayer.name} の取得済みビルド
                 </h3>

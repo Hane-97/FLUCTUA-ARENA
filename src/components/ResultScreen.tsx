@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Bot, RotateCcw, ScrollText, Trophy, Users } from 'lucide-react';
-import { BattleLogEntry, PlayerState } from '../types/game';
+import { BattleLogEntry, PlayerState, TeamId } from '../types/game';
 import {
   getEffectiveAtk,
   getEffectiveAvd,
@@ -27,11 +27,30 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
   onBackToSetup,
 }) => {
   const [chronological, setChronological] = useState<boolean>(true);
+  const isTeamMode = players.some((p) => Boolean(p.team));
   const survivors = players.filter((p) => p.alive);
-  const winner = !endedEarly && survivors.length === 1 ? survivors[0] : null;
+  const aliveTeams = Array.from(
+    new Set(survivors.map((p) => p.team).filter((t): t is TeamId => Boolean(t)))
+  );
+  const winningTeam: TeamId | null =
+    !endedEarly && isTeamMode && aliveTeams.length === 1
+      ? aliveTeams[0]
+      : null;
+  const winningTeamMembers = winningTeam
+    ? players.filter((p) => p.team === winningTeam)
+    : [];
+  const winner =
+    !endedEarly && !isTeamMode && survivors.length === 1
+      ? survivors[0]
+      : null;
   const displayedLogs = chronological ? [...logs].reverse() : logs;
 
   const sortedPlayers = [...players].sort((a, b) => {
+    if (winningTeam) {
+      const aWin = a.team === winningTeam;
+      const bWin = b.team === winningTeam;
+      if (aWin !== bWin) return aWin ? -1 : 1;
+    }
     if (a.alive !== b.alive) return a.alive ? -1 : 1;
     if (b.hp !== a.hp) return b.hp - a.hp;
     return b.totalDamageDealt - a.totalDamageDealt;
@@ -57,7 +76,31 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
             <Trophy className="w-6 h-6" />
           </div>
 
-          {winner ? (
+          {winningTeam ? (
+            <>
+              <p className="text-xs font-semibold text-amber-400 tracking-wide mb-1">
+                VICTORY · 2 vs 2 チーム戦
+              </p>
+              <h1 className="font-[family-name:var(--font-display)] text-4xl font-bold text-slate-50">
+                <span
+                  className={
+                    winningTeam === 'A' ? 'text-indigo-300' : 'text-orange-300'
+                  }
+                >
+                  TEAM {winningTeam}
+                </span>{' '}
+                の勝利！
+              </h1>
+              <p className="mt-2 text-sm text-slate-300 font-mono tabular-nums">
+                {winningTeamMembers
+                  .map(
+                    (m) =>
+                      `${m.name} (${m.alive ? `残HP ${m.hp}/${m.maxHp}` : '戦闘不能'} · 与ダメ ${m.totalDamageDealt} · 撃破 ${m.kills})`
+                  )
+                  .join(' / ')}
+              </p>
+            </>
+          ) : winner ? (
             <>
               <p className="text-xs font-semibold text-amber-400 tracking-wide mb-1">
                 VICTORY · 最後の生存者
@@ -87,7 +130,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
                 DRAW
               </p>
               <h1 className="font-[family-name:var(--font-display)] text-4xl font-bold text-slate-50">
-                引き分け（両者相打ち）
+                {isTeamMode ? '引き分け（両チーム全滅）' : '引き分け（両者相打ち）'}
               </h1>
             </>
           )}
@@ -126,6 +169,17 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
                   >
                     {p.color.shortLabel}
                   </span>
+                  {p.team && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold shrink-0 ${
+                        p.team === 'A'
+                          ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300'
+                          : 'bg-orange-500/20 border-orange-400/50 text-orange-300'
+                      }`}
+                    >
+                      TEAM {p.team}
+                    </span>
+                  )}
                   <span className="font-bold text-base text-slate-50">
                     {p.name}
                   </span>

@@ -20,6 +20,7 @@ export type ScalingStat =
 export type TargetType =
   | 'single'
   | 'all_enemies'
+  | 'all_allies'
   | 'random_enemies'
   | 'random_all'
   | 'self'
@@ -97,11 +98,15 @@ export interface CatalogItem {
     | 'chain_bounce'
     | 'catastrophe'
     | 'blood_siphon'
-    | 'buff_steal';
+    | 'buff_steal'
+    | 'heal_all'
+    | 'team_buff'
+    | 'heal_block';
   // Passive specific
   passiveId?:
     | 'desperation'
     | 'regeneration'
+    | 'poison_heal'
     | 'thorns'
     | 'first_strike'
     | 'evade_counter'
@@ -202,10 +207,13 @@ export type CpuArchetype =
   | 'romance_chaos_gambler'
   | 'romance_ultimate_loop';
 
+export type TeamId = 'A' | 'B';
+
 export interface PlayerState {
   id: number;
   name: string;
   isCpu: boolean;
+  team?: TeamId;
   cpuArchetype?: CpuArchetype;
   color: PlayerColorTheme;
   points: number;
@@ -231,6 +239,10 @@ export interface PlayerState {
   reflectBarrierPct: number;
   echoStanceTurns: number;
   echoStancePct: number;
+  rallyTurns: number;
+  rallyPct: number;
+  rallyDef: number;
+  healBlock: number;
   recklessTurns: number;
   weakenTurns: number;
   slowTurns: number;

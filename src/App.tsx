@@ -13,6 +13,7 @@ import {
   GamePhase,
   MarketItemState,
   PlayerState,
+  TeamId,
 } from './types/game';
 import {
   buildRoundTurnOrder,
@@ -35,9 +36,12 @@ function createInitialPlayers(
   count: number,
   names: string[],
   isCpuFlags: boolean[],
-  startingPoints: number
+  startingPoints: number,
+  isTeamBattle: boolean,
+  teams: TeamId[]
 ): PlayerState[] {
-  const archetypes = pickCpuArchetypes(count);
+  const assignedTeams = isTeamBattle ? teams.slice(0, count) : undefined;
+  const archetypes = pickCpuArchetypes(count, assignedTeams);
   return Array.from({ length: count }).map((_, idx) => {
     const isCpu = Boolean(isCpuFlags[idx]);
     const fallbackName = isCpu ? `CPU ${idx + 1}` : `Player ${idx + 1}`;
@@ -45,6 +49,7 @@ function createInitialPlayers(
       id: idx + 1,
       name: names[idx]?.trim() || fallbackName,
       isCpu,
+      team: isTeamBattle ? teams[idx] : undefined,
       cpuArchetype: isCpu ? archetypes[idx] : undefined,
       color: PLAYER_COLORS[idx],
       points: startingPoints,
@@ -82,6 +87,10 @@ function createInitialPlayers(
     reflectBarrierPct: 0,
     echoStanceTurns: 0,
     echoStancePct: 0,
+    rallyTurns: 0,
+    rallyPct: 0,
+    rallyDef: 0,
+    healBlock: 0,
     recklessTurns: 0,
     weakenTurns: 0,
     slowTurns: 0,
@@ -154,6 +163,8 @@ export default function App() {
     false,
     false,
   ]);
+  const [teamMode, setTeamMode] = useState<boolean>(false);
+  const [playerTeams, setPlayerTeams] = useState<TeamId[]>(['A', 'A', 'B', 'B']);
   const [maxDraftTurns, setMaxDraftTurns] = useState<number>(MAX_DRAFT_TURNS);
   const [initialPoints, setInitialPoints] = useState<number>(INITIAL_POINTS);
   const [muted, setMuted] = useState<boolean>(false);
@@ -194,11 +205,14 @@ export default function App() {
   }, []);
 
   const startDraftPhase = useCallback(() => {
+    const isTeamBattle = playerCount === 4 && teamMode;
     const initialPlayers = createInitialPlayers(
       playerCount,
       playerNames,
       playerIsCpu,
-      initialPoints
+      initialPoints,
+      isTeamBattle,
+      playerTeams
     );
     const freshMarket = createInitialMarket();
     const { playersWithArchetypes, selections: turn1Selections } =
@@ -213,7 +227,15 @@ export default function App() {
     setEndedEarly(false);
     soundFX.playMarketShift();
     setPhase('DRAFT');
-  }, [playerCount, playerNames, playerIsCpu, initialPoints, maxDraftTurns]);
+  }, [
+    playerCount,
+    playerNames,
+    playerIsCpu,
+    initialPoints,
+    teamMode,
+    playerTeams,
+    maxDraftTurns,
+  ]);
 
   const handleSelectCard = useCallback(
     (playerId: number, itemId: string) => {
@@ -286,6 +308,7 @@ export default function App() {
       const firstActorId = order[0];
       const startRes = processTurnStart(finalPlayers, firstActorId, 1);
 
+      const isTeamBattle = finalPlayers.some((p) => Boolean(p.team));
       setPlayers(startRes.players);
       setBattleRound(1);
       setTurnOrder(order);
@@ -295,7 +318,9 @@ export default function App() {
         {
           id: `sys_start_${Date.now()}`,
           round: 1,
-          message: 'バトルフェーズ開始！ SPD順にターンが進行します。',
+          message: `${
+            isTeamBattle ? '2vs2 チームバトル開始！' : 'バトルフェーズ開始！'
+          } SPD順にターンが進行します。`,
           tone: 'system',
         },
         ...startRes.logs.reverse(),
@@ -414,10 +439,17 @@ export default function App() {
       const extraLogs: BattleLogEntry[] = [...accumulatedLogs];
       const extraFeedbacks: FloatingFeedback[] = [...accumulatedFeedbacks];
 
-      // Safety loop to find next living actor (or end if <= 1 alive)
+      // Safety loop to find next living actor (or end if match decided)
+      const isTeamBattle = workingPlayers.some((p) => Boolean(p.team));
       for (let guard = 0; guard < 16; guard++) {
-        const aliveCount = workingPlayers.filter((p) => p.alive).length;
-        if (aliveCount <= 1) {
+        const matchDone = isTeamBattle
+          ? new Set(
+              workingPlayers
+                .filter((p) => p.alive && p.team)
+                .map((p) => p.team!)
+            ).size <= 1
+          : workingPlayers.filter((p) => p.alive).length <= 1;
+        if (matchDone) {
           setPlayers(workingPlayers);
           setLogs((prev) => [...extraLogs.reverse(), ...prev]);
           pushFeedbacks(extraFeedbacks);
@@ -574,12 +606,31 @@ export default function App() {
     );
   }, []);
 
+  const handleTogglePlayerTeam = useCallback((idx: number) => {
+    setPlayerTeams((prev) => {
+      const next = [...prev];
+      next[idx] = next[idx] === 'A' ? 'B' : 'A';
+      return next;
+    });
+  }, []);
+
+  const handleRandomizeTeams = useCallback(() => {
+    const pool: TeamId[] = ['A', 'A', 'B', 'B'];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    setPlayerTeams(pool);
+  }, []);
+
   if (phase === 'SETUP') {
     return (
       <SetupScreen
         playerCount={playerCount}
         playerNames={playerNames}
         playerIsCpu={playerIsCpu}
+        teamMode={teamMode}
+        playerTeams={playerTeams}
         draftTurns={maxDraftTurns}
         initialPoints={initialPoints}
         muted={muted}
@@ -592,6 +643,9 @@ export default function App() {
           })
         }
         onTogglePlayerCpu={handleTogglePlayerCpu}
+        onChangeTeamMode={setTeamMode}
+        onTogglePlayerTeam={handleTogglePlayerTeam}
+        onRandomizeTeams={handleRandomizeTeams}
         onApplySoloCpuPreset={handleApplySoloCpuPreset}
         onApplyLocalPvpPreset={handleApplyLocalPvpPreset}
         onChangeDraftTurns={setMaxDraftTurns}

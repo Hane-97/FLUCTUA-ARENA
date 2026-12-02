@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  AcquiredActiveSkill,
   BattleLogEntry,
   FloatingFeedback,
   PlayerState,
@@ -25,6 +26,8 @@ import {
   getEffectiveDef,
   getEffectiveMag,
   getEffectiveSpd,
+  hasNoBuffPassive,
+  hasNoHealPassive,
 } from '../utils/battleEngine';
 
 interface BattleScreenProps {
@@ -59,6 +62,7 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
   const selectedSkill = actor?.activeSkills.find(
     (s) => s.itemId === selectedSkillId
   );
+  const isTeamMode = players.some((p) => Boolean(p.team));
 
   const usableSkills =
     actor?.activeSkills.filter(
@@ -67,8 +71,27 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
         (!s.maxEnergy || (s.currentEnergy ?? 0) >= s.maxEnergy)
     ) ?? [];
   const livingEnemies = players.filter(
-    (p) => p.alive && p.id !== currentActorId
+    (p) =>
+      p.alive &&
+      p.id !== currentActorId &&
+      (!actor?.team || p.team !== actor.team)
   );
+  const livingAllies = actor?.team
+    ? players.filter(
+        (p) => p.alive && p.id !== currentActorId && p.team === actor.team
+      )
+    : [];
+
+  const isAllyTargetableSkill = (
+    skill?: AcquiredActiveSkill | null
+  ): boolean =>
+    Boolean(
+      skill &&
+        isTeamMode &&
+        skill.targetType === 'self' &&
+        skill.effectTag !== 'chrono_reset' &&
+        livingAllies.length > 0
+    );
 
   const handleSkillClick = (skillId: string) => {
     if (!actor || actor.isCpu) return;
@@ -90,6 +113,10 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
           prev === skill.itemId ? null : skill.itemId
         );
       }
+    } else if (isAllyTargetableSkill(skill)) {
+      setSelectedSkillId((prev) =>
+        prev === skill.itemId ? null : skill.itemId
+      );
     } else {
       setSelectedSkillId(null);
       onExecuteSkill(skill.itemId, null);
@@ -97,9 +124,18 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
   };
 
   const handleTargetClick = (targetId: number) => {
-    if (!selectedSkill || selectedSkill.targetType !== 'single') return;
-    setSelectedSkillId(null);
-    onExecuteSkill(selectedSkill.itemId, targetId);
+    if (!selectedSkill || !actor) return;
+    if (selectedSkill.targetType === 'single') {
+      if (!livingEnemies.some((e) => e.id === targetId)) return;
+      setSelectedSkillId(null);
+      onExecuteSkill(selectedSkill.itemId, targetId);
+    } else if (isAllyTargetableSkill(selectedSkill)) {
+      const validAlly =
+        targetId === actor.id || livingAllies.some((a) => a.id === targetId);
+      if (!validAlly) return;
+      setSelectedSkillId(null);
+      onExecuteSkill(selectedSkill.itemId, targetId);
+    }
   };
 
   return (
@@ -187,6 +223,19 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                     }`}
                   >
                     <span className="font-mono">{p.color.shortLabel}</span>
+                    {p.team && (
+                      <span
+                        className={`px-1 py-0.2 rounded text-[10px] font-mono font-bold ${
+                          isCurrent
+                            ? 'bg-slate-950/30 text-white'
+                            : p.team === 'A'
+                              ? 'bg-indigo-500/20 text-indigo-300'
+                              : 'bg-orange-500/20 text-orange-300'
+                        }`}
+                      >
+                        {p.team}
+                      </span>
+                    )}
                     <span>{p.name}</span>
                     <span className="font-mono opacity-80 tabular-nums">
                       ({getEffectiveSpd(p)})
@@ -217,10 +266,17 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
             >
               {players.map((p) => {
                 const isTurn = p.id === currentActorId && p.alive;
-                const isTargetable =
+                const isEnemyTargetable =
                   selectedSkill?.targetType === 'single' &&
                   p.alive &&
-                  p.id !== currentActorId;
+                  p.id !== currentActorId &&
+                  (!actor?.team || p.team !== actor.team);
+                const isAllyTargetable =
+                  isAllyTargetableSkill(selectedSkill) &&
+                  p.alive &&
+                  (p.id === currentActorId ||
+                    (Boolean(actor?.team) && p.team === actor?.team));
+                const isTargetable = isEnemyTargetable || isAllyTargetable;
                 const hpRatio =
                   p.maxHp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100)) : 0;
                 const playerFeedbacks = feedbacks.filter(
@@ -236,11 +292,13 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                     className={`relative bg-slate-900 rounded-xl p-4 border transition-all ${
                       !p.alive
                         ? 'border-slate-800/60 opacity-50'
-                        : isTargetable
-                          ? 'border-amber-400 ring-2 ring-amber-400/50 cursor-pointer hover:bg-slate-800/80'
-                          : isTurn
-                            ? `${p.color.borderClass} ring-1 ${p.color.ringClass}`
-                            : 'border-slate-800'
+                        : isAllyTargetable
+                          ? 'border-emerald-400 ring-2 ring-emerald-400/50 cursor-pointer hover:bg-slate-800/80'
+                          : isEnemyTargetable
+                            ? 'border-amber-400 ring-2 ring-amber-400/50 cursor-pointer hover:bg-slate-800/80'
+                            : isTurn
+                              ? `${p.color.borderClass} ring-1 ${p.color.ringClass}`
+                              : 'border-slate-800'
                     }`}
                   >
                     {/* Floating Hit/Heal Feedback */}
@@ -265,12 +323,23 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
 
                     {/* Header */}
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span
                           className={`px-2 py-0.5 rounded text-xs font-bold font-mono shrink-0 ${p.color.bgSoftClass}`}
                         >
                           {p.color.shortLabel}
                         </span>
+                        {p.team && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold shrink-0 ${
+                              p.team === 'A'
+                                ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300'
+                                : 'bg-orange-500/20 border-orange-400/50 text-orange-300'
+                            }`}
+                          >
+                            TEAM {p.team}
+                          </span>
+                        )}
                         <h3 className="font-bold text-base text-slate-50 truncate">
                           {p.name}
                         </h3>
@@ -287,6 +356,11 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                           <span className="inline-flex items-center gap-1 text-slate-500">
                             <Skull className="w-3.5 h-3.5" />
                             <span>戦闘不能</span>
+                          </span>
+                        ) : isAllyTargetable ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-300">
+                            <Crosshair className="w-3.5 h-3.5" />
+                            <span>{p.id === currentActorId ? '自分に使用' : '味方に使用'}</span>
                           </span>
                         ) : isTargetable ? (
                           <span className="inline-flex items-center gap-1 text-amber-300">
@@ -372,11 +446,18 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                         p.reactiveArmorTurns > 0 ||
                         p.retaliationSpdTurns > 0 ||
                         p.evadeBoostReady ||
-                        p.defReduction > 0) && (
+                        p.defReduction > 0 ||
+                        p.rallyTurns > 0 ||
+                        p.healBlock > 0) && (
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-amber-300">
                           {p.poisonTurns > 0 && (
                             <span className="text-purple-300">
                               毒(残{p.poisonTurns}T·{p.poisonDamage}dmg)
+                            </span>
+                          )}
+                          {p.healBlock > 0 && (
+                            <span className="text-purple-300">
+                              回復阻害(残{p.healBlock})
                             </span>
                           )}
                           {p.ironGuardTurns > 0 && (
@@ -387,6 +468,11 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                           {p.warCryTurns > 0 && (
                             <span className="text-amber-300">
                               ウォークライ(残{p.warCryTurns}T·+{p.warCryPct}%)
+                            </span>
+                          )}
+                          {p.rallyTurns > 0 && (
+                            <span className="text-amber-300">
+                              鼓舞(残{p.rallyTurns}T·攻魔+{p.rallyPct}%/DEF+{p.rallyDef})
                             </span>
                           )}
                           {p.accelTurns > 0 && (
@@ -475,12 +561,23 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
             {actor && (
               <section className="bg-slate-900 border border-slate-800 rounded-xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2">
                     <span
                       className={`px-2.5 py-1 rounded text-xs font-bold font-mono ${actor.color.bgSoftClass}`}
                     >
                       {actor.color.shortLabel}
                     </span>
+                    {actor.team && (
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[11px] font-mono font-bold ${
+                          actor.team === 'A'
+                            ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300'
+                            : 'bg-orange-500/20 border-orange-400/50 text-orange-300'
+                        }`}
+                      >
+                        TEAM {actor.team}
+                      </span>
+                    )}
                     <h2 className="text-lg font-bold text-slate-50 flex items-center gap-2">
                       <span>{actor.name} の行動選択</span>
                       {actor.isCpu && (
@@ -494,7 +591,13 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
 
                   {selectedSkill && (
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-amber-300">
+                      <span
+                        className={`text-xs font-semibold ${
+                          isAllyTargetableSkill(selectedSkill)
+                            ? 'text-emerald-300'
+                            : 'text-amber-300'
+                        }`}
+                      >
                         「{selectedSkill.name}」の対象を選んでください
                       </span>
                       <button
@@ -508,7 +611,7 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                   )}
                 </div>
 
-                {/* Quick target buttons when single-target skill is selected */}
+                {/* Quick target buttons when single-target enemy skill is selected */}
                 {selectedSkill && selectedSkill.targetType === 'single' && (
                   <div className="mb-4 p-3 rounded-lg bg-slate-950 border border-amber-500/40 flex flex-wrap items-center gap-2">
                     <span className="text-xs text-slate-300 mr-1">
@@ -524,6 +627,45 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                         {enemy.color.shortLabel} {enemy.name} (HP {enemy.hp})
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {/* Quick target buttons when self/ally support skill is selected in team mode */}
+                {selectedSkill && isAllyTargetableSkill(selectedSkill) && (
+                  <div className="mb-4 p-3 rounded-lg bg-slate-950 border border-emerald-500/40 flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-slate-300 mr-1">
+                      対象（自分・味方）：
+                    </span>
+                    {[actor, ...livingAllies].map((allyTarget) => {
+                      const isHeal =
+                        selectedSkill.effectTag === 'heal' ||
+                        selectedSkill.effectTag === 'vital_surge';
+                      const isBuff =
+                        selectedSkill.effectTag === 'iron_guard' ||
+                        selectedSkill.effectTag === 'war_cry' ||
+                        selectedSkill.effectTag === 'acceleration' ||
+                        selectedSkill.effectTag === 'reflect_barrier' ||
+                        selectedSkill.effectTag === 'echo_stance';
+                      const blockedNote =
+                        isHeal && hasNoHealPassive(allyTarget)
+                          ? ' · 回復不可'
+                          : isBuff && hasNoBuffPassive(allyTarget)
+                            ? ' · バフ無効'
+                            : '';
+                      return (
+                        <button
+                          key={allyTarget.id}
+                          type="button"
+                          onClick={() => handleTargetClick(allyTarget.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${allyTarget.color.bgClass}`}
+                        >
+                          {allyTarget.color.shortLabel} {allyTarget.name}
+                          {allyTarget.id === actor.id ? ' (自分)' : ' (味方)'} (HP{' '}
+                          {allyTarget.hp}/{allyTarget.maxHp}
+                          {blockedNote})
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -557,13 +699,23 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                             ? '敵単体'
                             : skill.targetType === 'all_enemies'
                               ? '敵全体'
-                              : skill.targetType === 'random_enemies'
-                                ? '敵ランダム'
-                                : skill.targetType === 'random_all'
-                                  ? '自分含むランダム'
-                                  : skill.targetType === 'chaos'
-                                    ? '完全ランダム'
-                                    : '自身';
+                              : skill.targetType === 'all_allies'
+                                ? isTeamMode
+                                  ? '味方全体'
+                                  : '自身'
+                                : skill.targetType === 'random_enemies'
+                                  ? '敵ランダム'
+                                  : skill.targetType === 'random_all'
+                                    ? isTeamMode
+                                      ? '敵味方ランダム'
+                                      : '自分含むランダム'
+                                    : skill.targetType === 'chaos'
+                                      ? '完全ランダム'
+                                      : isTeamMode
+                                        ? skill.effectTag === 'chrono_reset'
+                                          ? '自身専用'
+                                          : '自分 / 味方単体'
+                                        : '自身';
 
                         return (
                           <button

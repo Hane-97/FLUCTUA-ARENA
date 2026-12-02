@@ -1,17 +1,23 @@
 import React from 'react';
-import { Bot, Swords, TrendingUp, Shield, User, Zap, Volume2, VolumeX } from 'lucide-react';
+import { Bot, Shuffle, Swords, TrendingUp, Shield, User, Users, Zap, Volume2, VolumeX } from 'lucide-react';
 import { INITIAL_STATS, PLAYER_COLORS } from '../data/catalog';
+import { TeamId } from '../types/game';
 
 interface SetupScreenProps {
   playerCount: number;
   playerNames: string[];
   playerIsCpu: boolean[];
+  teamMode: boolean;
+  playerTeams: TeamId[];
   draftTurns: number;
   initialPoints: number;
   muted: boolean;
   onChangePlayerCount: (count: number) => void;
   onChangePlayerName: (index: number, name: string) => void;
   onTogglePlayerCpu: (index: number) => void;
+  onChangeTeamMode: (teamMode: boolean) => void;
+  onTogglePlayerTeam: (index: number) => void;
+  onRandomizeTeams: () => void;
   onApplySoloCpuPreset: () => void;
   onApplyLocalPvpPreset: () => void;
   onChangeDraftTurns: (turns: number) => void;
@@ -27,12 +33,17 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   playerCount,
   playerNames,
   playerIsCpu,
+  teamMode,
+  playerTeams,
   draftTurns,
   initialPoints,
   muted,
   onChangePlayerCount,
   onChangePlayerName,
   onTogglePlayerCpu,
+  onChangeTeamMode,
+  onTogglePlayerTeam,
+  onRandomizeTeams,
   onApplySoloCpuPreset,
   onApplyLocalPvpPreset,
   onChangeDraftTurns,
@@ -46,6 +57,12 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const isSoloPreset =
     !playerIsCpu[0] && cpuCountInMatch === playerCount - 1;
   const isLocalPreset = cpuCountInMatch === 0;
+  const isTeamBattle = playerCount === 4 && teamMode;
+  const activeTeams = playerTeams.slice(0, playerCount);
+  const teamACount = activeTeams.filter((t) => t === 'A').length;
+  const teamBCount = activeTeams.filter((t) => t === 'B').length;
+  const isTeamBalanced = !isTeamBattle || (teamACount === 2 && teamBCount === 2);
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Bar */}
@@ -61,7 +78,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               {draftTurns}ターン相場ビルド
             </span>
             <span aria-hidden="true">·</span>
-            <span className="whitespace-nowrap shrink-0">SPD順バトルロイヤル</span>
+            <span className="whitespace-nowrap shrink-0">
+              {isTeamBattle ? '2 vs 2 チーム戦' : 'SPD順バトルロイヤル'}
+            </span>
           </div>
           <button
             type="button"
@@ -155,6 +174,40 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 })}
               </div>
             </div>
+
+            {playerCount === 4 && (
+              <div>
+                <label className="block text-sm font-medium text-slate-200 mb-2">
+                  バトル形式（4人対戦）
+                </label>
+                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-950 border border-slate-800 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => onChangeTeamMode(false)}
+                    className={`py-2.5 px-3 rounded-md text-sm font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+                      !teamMode
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-300 hover:text-slate-100 hover:bg-slate-900'
+                    }`}
+                  >
+                    <Swords className="w-4 h-4 shrink-0" />
+                    <span>個人戦（バトルロイヤル）</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeTeamMode(true)}
+                    className={`py-2.5 px-3 rounded-md text-sm font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+                      teamMode
+                        ? 'bg-indigo-500 text-white'
+                        : 'text-slate-300 hover:text-slate-100 hover:bg-slate-900'
+                    }`}
+                  >
+                    <Users className="w-4 h-4 shrink-0" />
+                    <span>チーム戦（2 vs 2）</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Draft Turns & Points Config */}
@@ -259,19 +312,42 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </div>
           </div>
 
-          {/* Player Names & Human/CPU Toggle */}
+          {/* Player Names, Human/CPU & Team Toggle */}
           <div className="mb-8">
-            <label className="block text-sm font-medium text-slate-200 mb-2.5">
-              プレイヤー名・担当カラー・操作タイプ
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <label className="block text-sm font-medium text-slate-200">
+                {isTeamBattle
+                  ? 'プレイヤー名・操作タイプ・チーム分け'
+                  : 'プレイヤー名・担当カラー・操作タイプ'}
+              </label>
+              {isTeamBattle && (
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-xs tabular-nums text-slate-300">
+                    <span className="text-indigo-300 font-bold">TEAM A: {teamACount}</span>
+                    <span className="text-slate-600 mx-1.5">/</span>
+                    <span className="text-orange-300 font-bold">TEAM B: {teamBCount}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onRandomizeTeams}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-950 border border-slate-700 hover:border-slate-600 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Shuffle className="w-3 h-3" />
+                    <span>シャッフル</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {Array.from({ length: playerCount }).map((_, idx) => {
                 const color = PLAYER_COLORS[idx];
                 const isCpu = Boolean(playerIsCpu[idx]);
+                const team = playerTeams[idx] ?? 'A';
                 return (
                   <div
                     key={color.id}
-                    className="flex items-center gap-2.5 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2"
+                    className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2"
                   >
                     <span
                       className={`px-2 py-1 rounded text-xs font-bold font-mono shrink-0 ${color.bgSoftClass}`}
@@ -286,6 +362,20 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                       placeholder={isCpu ? `CPU ${idx + 1}` : `Player ${idx + 1}`}
                       className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-100 placeholder:text-slate-600 focus:outline-none"
                     />
+                    {isTeamBattle && (
+                      <button
+                        type="button"
+                        onClick={() => onTogglePlayerTeam(idx)}
+                        className={`px-2 py-1 rounded text-[11px] font-bold font-mono transition-colors shrink-0 cursor-pointer border ${
+                          team === 'A'
+                            ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300 hover:bg-indigo-500/30'
+                            : 'bg-orange-500/20 border-orange-400/50 text-orange-300 hover:bg-orange-500/30'
+                        }`}
+                        title="クリックで TEAM A / TEAM B を切り替え"
+                      >
+                        TEAM {team}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onTogglePlayerCpu(idx)}
@@ -312,12 +402,23 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 );
               })}
             </div>
+
+            {!isTeamBalanced && (
+              <p className="mt-2.5 text-xs text-rose-300 font-medium">
+                ※ 2 vs 2 チーム戦を開始するには、TEAM A と TEAM B をそれぞれ2人ずつ選択してください（現在 A:{teamACount}人 / B:{teamBCount}人）。
+              </p>
+            )}
           </div>
 
           <button
             type="button"
+            disabled={!isTeamBalanced}
             onClick={onStartGame}
-            className="w-full py-3.5 px-6 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-base transition-colors flex items-center justify-center gap-2.5 cursor-pointer whitespace-nowrap"
+            className={`w-full py-3.5 px-6 rounded-lg font-bold text-base transition-colors flex items-center justify-center gap-2.5 whitespace-nowrap ${
+              isTeamBalanced
+                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }`}
           >
             <Swords className="w-5 h-5" />
             <span>ゲーム開始（選択フェーズへ）</span>
@@ -406,6 +507,16 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 通常攻撃はなく、取得したスキルとCT管理のみで戦います。行動順はSPD降順（同値ランダム）。AVDで回避時は0ダメージ（上限100%）、命中時はDEF実数減算（最低10ダメージ保証）。
               </div>
             </div>
+
+            {isTeamBattle && (
+              <div className="flex items-start gap-3 pt-2 border-t border-slate-800">
+                <Users className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-slate-300 leading-relaxed">
+                  <span className="font-semibold text-indigo-300">2 vs 2 チーム戦ルール：</span>
+                  敵対象・全体攻撃は味方に当たりません（ただし暴走系ランダム攻撃は味方にも誤爆します）。回復・バフスキルは味方にも使用可能（クロノリセットのみ自身専用）。相手チームを全滅させたチームの勝利です。
+                </div>
+              </div>
+            )}
           </div>
         </aside>
       </main>
