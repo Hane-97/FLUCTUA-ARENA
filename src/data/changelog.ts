@@ -14,8 +14,8 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    date: '2026年12月2日',
-    title: 'バランス調整 & PWAオフライン対応',
+    date: '2026年12月3日',
+    title: '新スキル追加 & スキルバランス調整',
     items: [
       {
         tag: '追加',
@@ -34,6 +34,12 @@ export const CHANGELOG: ChangelogEntry[] = [
         detail:
           '「再生の息吹」「毒血転化」を含むすべての実HP回復で発動対象に拡大し、実回復時のCT-1発動率を確定から50%へ調整（敵撃破時は確定・1ターン1回は維持）。',
       },
+    ],
+  },
+  {
+    date: '2026年12月2日',
+    title: 'バランス調整 & PWAオフライン対応',
+    items: [
       {
         tag: '調整',
         target: 'スタンショック',
