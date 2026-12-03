@@ -73,6 +73,7 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       act_blood_siphon: 1.45,
       act_titan_press: 1.35,
       act_rally_aura: 0.9,
+      act_guardian_cover: 1.45,
       act_healing_wave: 0.75,
     },
   },
@@ -137,6 +138,7 @@ const ARCHETYPE_PROFILES: Record<CpuArchetype, ArchetypeWeights> = {
       act_fortress_crush: 1.4,
       act_healing_wave: 0.85,
       act_rally_aura: 0.85,
+      act_guardian_cover: 1.15,
     },
   },
   berserk_physical: {
@@ -521,6 +523,7 @@ function isAntiSynergy(
       'reflect_barrier',
       'echo_stance',
       'team_buff',
+      'guardian_cover',
     ].includes(s.effectTag ?? '')
   );
 
@@ -550,6 +553,7 @@ function isAntiSynergy(
       'act_reflect_barrier',
       'act_echo_stance',
       'act_rally_aura',
+      'act_guardian_cover',
     ].includes(item.id) ||
       ['pas_evade_counter', 'pas_reactive_armor', 'pas_blood_feast'].includes(
         item.id
@@ -557,6 +561,7 @@ function isAntiSynergy(
   ) {
     return true;
   }
+  if (!player.team && item.id === 'act_guardian_cover') return true;
   if (item.id === 'pas_arcane_solitude' && hasBuffActive) return true;
 
   if (
@@ -673,6 +678,7 @@ export function decideCpuDraftSelection(
         'reflect_barrier',
         'echo_stance',
         'team_buff',
+        'guardian_cover',
       ].includes(s.effectTag ?? '')
     )
   );
@@ -963,6 +969,9 @@ export function decideCpuDraftSelection(
       if (allyCanReceiveBuff && item.id === 'act_rally_aura') {
         teamSynergyMult *= 1.9;
       }
+      if (item.id === 'act_guardian_cover') {
+        teamSynergyMult *= allyIsOffensive ? 1.55 : 1.25;
+      }
 
       if (
         [
@@ -1149,6 +1158,7 @@ function estimateExpectedDamageOnEnemy(
     if (enemy.defReduction > 0) enemyDebuffs += 1;
     if (enemy.recklessTurns > 0) enemyDebuffs += 1;
     if (enemy.healBlock > 0) enemyDebuffs += 1;
+    if (enemy.healPenaltyTurns > 0) enemyDebuffs += 1;
   }
   const debuffSynergyMult = 1 + enemyDebuffs * 0.35;
 
@@ -1305,7 +1315,9 @@ export function decideCpuBattleAction(
           if (rNoHeal || recipient.hp >= recipient.maxHp * 0.92) {
             score = -100;
           } else {
-            const rawHeal = skill.acquiredValue + getEffectiveMag(actor) * 1.5;
+            const rawHeal =
+              (skill.acquiredValue + getEffectiveMag(actor) * 1.5) *
+              (recipient.healPenaltyTurns > 0 ? 0.2 : 1);
             const effectiveHeal = Math.min(rawHeal, recipient.maxHp - recipient.hp);
             const urgency =
               rHpRatio <= 0.4
@@ -1322,8 +1334,9 @@ export function decideCpuBattleAction(
             score = -100;
           } else {
             const rawHeal =
-              recipient.maxHp * (skill.acquiredValue / 100) +
-              getEffectiveDef(actor) * 2;
+              (recipient.maxHp * (skill.acquiredValue / 100) +
+                getEffectiveDef(actor) * 2) *
+              (recipient.healPenaltyTurns > 0 ? 0.2 : 1);
             const effectiveHeal = Math.min(rawHeal, recipient.maxHp - recipient.hp);
             const urgency =
               rHpRatio <= 0.42
@@ -1336,7 +1349,10 @@ export function decideCpuBattleAction(
             score = effectiveHeal * urgency;
           }
         } else if (skill.effectTag === 'chrono_reset') {
-          const rawHeal = noHeal ? 0 : skill.acquiredValue + getEffectiveMag(actor) * 1.5;
+          const rawHeal = noHeal
+            ? 0
+            : (skill.acquiredValue + getEffectiveMag(actor) * 1.5) *
+              (actor.healPenaltyTurns > 0 ? 0.2 : 1);
           const effectiveHeal = Math.min(rawHeal, actor.maxHp - actor.hp);
           const coolingCount = actor.activeSkills.filter(
             (s) => s.itemId !== skill.itemId && s.remainingCooldown > 0
@@ -1411,6 +1427,23 @@ export function decideCpuBattleAction(
                 ? Math.min(1.5, 1 + (rPower - myPower) / 40)
                 : 1.0;
             score = (skill.acquiredValue * 2.1 + 40) * powerBoost;
+          }
+        } else if (skill.effectTag === 'guardian_cover') {
+          const livingAllies = allies.filter((a) => a.alive);
+          if (
+            livingAllies.length === 0 ||
+            noBuff ||
+            actor.guardianCoverTurns > 1 ||
+            skill.acquiredValue <= 0
+          ) {
+            score = -100;
+          } else {
+            const allyNeed = livingAllies.reduce((acc, a) => {
+              const aHp = a.maxHp > 0 ? a.hp / a.maxHp : 1;
+              return acc + (aHp < 0.6 ? 50 : 25);
+            }, 0);
+            const myBulkBonus = getEffectiveDef(actor) * 1.4 + (hpRatio > 0.55 ? 35 : -30);
+            score = skill.acquiredValue * 1.6 + allyNeed + myBulkBonus;
           }
         }
 
@@ -1690,6 +1723,7 @@ export function decideCpuBattleAction(
         if (enemy.reflectBarrierTurns > 0) stealValue += 85;
         if (enemy.echoStanceTurns > 0) stealValue += 70;
         if (enemy.rallyTurns > 0) stealValue += 45;
+        if (enemy.guardianCoverTurns > 0) stealValue += 40;
         if (enemy.reactiveArmorTurns > 0) stealValue += 35;
         if (enemy.retaliationSpdTurns > 0) stealValue += 30;
         if (enemy.evadeBoostReady) stealValue += 35;

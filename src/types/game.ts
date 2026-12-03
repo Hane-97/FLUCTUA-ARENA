@@ -102,7 +102,8 @@ export interface CatalogItem {
     | 'heal_all'
     | 'team_buff'
     | 'heal_block'
-    | 'meteor_splash';
+    | 'meteor_splash'
+    | 'guardian_cover';
   // Passive specific
   passiveId?:
     | 'desperation'
@@ -243,6 +244,9 @@ export interface PlayerState {
   rallyTurns: number;
   rallyPct: number;
   rallyDef: number;
+  guardianCoverTurns: number;
+  guardianCoverPct: number;
+  healPenaltyTurns: number;
   healBlock: number;
   recklessTurns: number;
   weakenTurns: number;

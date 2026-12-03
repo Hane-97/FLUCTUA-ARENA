@@ -368,22 +368,6 @@ export const CATALOG: CatalogItem[] = [
     description: '相手の減少HP割合に応じ最大+45%威力増（反映90%）。撃破すると永続ATK+8＆このスキルのCT即0。',
   },
   {
-    id: 'act_whirlwind',
-    name: 'ワールウィンド',
-    category: 'active',
-    skillCategory: 'physical',
-    cost: 18,
-    baseValue: 30,
-    statScale: 0.75,
-    unit: '威力',
-    cooldown: 2,
-    energyChargePct: 15,
-    targetType: 'all_enemies',
-    hitCount: 1,
-    traitLabel: '全体·反映75%',
-    description: '生存している敵全員に控えめな倍率で薙ぎ払う物理全体攻撃（ATK反映75%）。',
-  },
-  {
     id: 'act_firebolt',
     name: 'ファイアボルト',
     category: 'active',
@@ -626,7 +610,7 @@ export const CATALOG: CatalogItem[] = [
     effectTag: 'catastrophe',
     traitLabel: 'デバフ数×35%増·2種でDEF半減',
     description:
-      '対象のデバフ（毒/衰弱/鈍足/脆弱/DEF低下/無防備）1種ごとに威力+35%、2種以上でDEF50%貫通（MAG反映95%）。単体では控えめだがデバフ構成で化ける。',
+      '対象のデバフ（毒/衰弱/鈍足/脆弱/DEF低下/無防備/回復阻害/回復低下）1種ごとに威力+35%、2種以上でDEF50%貫通（MAG反映95%）。単体では控えめだがデバフ構成で化ける。',
   },
 
   // ===== アクティブスキル：回復・バフ =====
@@ -759,6 +743,23 @@ export const CATALOG: CatalogItem[] = [
     traitLabel: '味方全体微バフ',
     description:
       '2ターンの間、味方全体（自分含む）のATK・MAGを＋効果値%、DEFを＋(効果値×0.8)強化する。単体バフより効果は控えめ。',
+  },
+  {
+    id: 'act_guardian_cover',
+    name: 'ガーディアンカバー',
+    category: 'active',
+    skillCategory: 'support',
+    cost: 13,
+    baseValue: 50,
+    unit: '%肩代',
+    cooldown: 4,
+    energyChargePct: 18,
+    targetType: 'self',
+    hitCount: 1,
+    effectTag: 'guardian_cover',
+    traitLabel: '4T肩代バフ·回復20%デバフ',
+    description:
+      '4ターンの間、他の味方への単体攻撃（ランダム命中含む）を効果値%の確率で肩代わりする（防御自己計算・回避無効）バフを得る。代償として自身に4ターンの回復低下デバフ（受ける回復20%・デバフ数参照対象）が付与される。',
   },
 
   // ===== アクティブスキル：確率連続多段 =====
@@ -1203,7 +1204,7 @@ export const CATALOG: CatalogItem[] = [
     name: '見切りの達人',
     category: 'passive',
     passiveId: 'evade_counter',
-    cost: 15,
+    cost: 13,
     baseValue: 35,
     unit: '%',
     traitLabel: '回避時強化',
@@ -1217,8 +1218,8 @@ export const CATALOG: CatalogItem[] = [
     cost: 17,
     baseValue: 20,
     unit: 'MAG/CT',
-    traitLabel: '回復・撃破時CT短縮',
-    description: 'バトル中MAG＋(効果値×0.4)。さらにHP回復か撃破時に全待機CTを1短縮（1ターン1回）。',
+    traitLabel: '実回復50%·撃破時CT短縮',
+    description: 'バトル中MAG＋(効果値×0.4)。さらに実HP回復時は50%（再生の息吹等含む）、敵撃破時は確定で全待機CTを1短縮（1ターン1回）。',
   },
   {
     id: 'pas_kill_triumph',

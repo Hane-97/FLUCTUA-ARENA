@@ -185,7 +185,10 @@ export const DraftScreen: React.FC<DraftScreenProps> = ({
     }
     if (item.targetType === 'self') {
       if (isTeamMode) {
-        return item.effectTag === 'chrono_reset' ? '自身専用' : '自分 / 味方単体';
+        return item.effectTag === 'chrono_reset' ||
+          item.effectTag === 'guardian_cover'
+          ? '自身専用'
+          : '自分 / 味方単体';
       }
       return '自身';
     }

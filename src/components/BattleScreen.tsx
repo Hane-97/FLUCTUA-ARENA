@@ -90,6 +90,7 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
         isTeamMode &&
         skill.targetType === 'self' &&
         skill.effectTag !== 'chrono_reset' &&
+        skill.effectTag !== 'guardian_cover' &&
         livingAllies.length > 0
     );
 
@@ -469,6 +470,8 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                         p.evadeBoostReady ||
                         p.defReduction > 0 ||
                         p.rallyTurns > 0 ||
+                        p.guardianCoverTurns > 0 ||
+                        p.healPenaltyTurns > 0 ||
                         p.healBlock > 0) && (
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-amber-300">
                           {p.poisonTurns > 0 && (
@@ -494,6 +497,16 @@ export const BattleScreen: React.FC<BattleScreenProps> = ({
                           {p.rallyTurns > 0 && (
                             <span className="text-amber-300">
                               鼓舞(残{p.rallyTurns}T·攻魔+{p.rallyPct}%/DEF+{p.rallyDef})
+                            </span>
+                          )}
+                          {p.guardianCoverTurns > 0 && (
+                            <span className="text-teal-300">
+                              肩代(残{p.guardianCoverTurns}T·{p.guardianCoverPct}%)
+                            </span>
+                          )}
+                          {p.healPenaltyTurns > 0 && (
+                            <span className="text-rose-300">
+                              回復低下20%(残{p.healPenaltyTurns}T)
                             </span>
                           )}
                           {p.accelTurns > 0 && (

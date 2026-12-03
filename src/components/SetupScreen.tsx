@@ -1,5 +1,6 @@
-import React from 'react';
-import { Bot, Shuffle, Swords, TrendingUp, Shield, User, Users, Zap, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Bot, History, Shuffle, Swords, TrendingUp, Shield, User, Users, Zap, Volume2, VolumeX, X } from 'lucide-react';
+import { CHANGELOG, ChangelogTag } from '../data/changelog';
 import { INITIAL_STATS, PLAYER_COLORS } from '../data/catalog';
 import { TeamId } from '../types/game';
 
@@ -29,6 +30,14 @@ interface SetupScreenProps {
 const TURN_PRESETS = [5, 8, 10, 12, 15];
 const POINT_PRESETS = [60, 100, 140, 200];
 
+const TAG_BADGE_STYLES: Record<ChangelogTag, string> = {
+  追加: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+  強化: 'bg-sky-500/15 text-sky-300 border-sky-500/40',
+  弱体: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+  調整: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+  機能: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/40',
+};
+
 export const SetupScreen: React.FC<SetupScreenProps> = ({
   playerCount,
   playerNames,
@@ -51,6 +60,19 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   onToggleMute,
   onStartGame,
 }) => {
+  const [showChangelog, setShowChangelog] = useState(false);
+
+  useEffect(() => {
+    if (!showChangelog) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowChangelog(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showChangelog]);
+
   const cpuCountInMatch = playerIsCpu
     .slice(0, playerCount)
     .filter(Boolean).length;
@@ -66,9 +88,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Bar */}
-      <header className="border-b border-slate-800/80 bg-slate-950 px-6 pt-[calc(1rem+env(safe-area-inset-top))] pb-4">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-8">
-          <div className="font-[family-name:var(--font-display)] text-2xl font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0">
+      <header className="border-b border-slate-800/80 bg-slate-950 px-4 sm:px-6 pt-[calc(1rem+env(safe-area-inset-top))] pb-4">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4 sm:gap-8">
+          <div className="font-[family-name:var(--font-display)] text-xl sm:text-2xl font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0">
             FLUCTUA ARENA
           </div>
           <div className="hidden md:flex items-center gap-6 text-sm text-slate-400">
@@ -82,15 +104,26 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               {isTeamBattle ? '2 vs 2 チーム戦' : 'SPD順バトルロイヤル'}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            aria-label={muted ? '効果音をオンにする' : '効果音をミュートする'}
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            <span>{muted ? '音声OFF' : '音声ON'}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowChangelog(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="更新履歴を開く"
+            >
+              <History className="w-4 h-4 text-amber-400" />
+              <span>更新履歴</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label={muted ? '効果音をオンにする' : '効果音をミュートする'}
+            >
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              <span className="hidden sm:inline">{muted ? '音声OFF' : '音声ON'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -520,6 +553,88 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </div>
         </aside>
       </main>
+
+      {/* Changelog Modal */}
+      {showChangelog && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="changelog-modal-title"
+          onClick={() => setShowChangelog(false)}
+        >
+          <div
+            className="bg-slate-900 border border-slate-700 rounded-xl max-w-2xl w-full max-h-[85vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <History className="w-5 h-5 text-amber-400" />
+                <h2
+                  id="changelog-modal-title"
+                  className="text-lg font-bold text-slate-50"
+                >
+                  更新履歴
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowChangelog(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                aria-label="更新履歴を閉じる"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5 overflow-y-auto space-y-6">
+              {CHANGELOG.map((entry) => (
+                <section key={`${entry.date}_${entry.title}`} className="space-y-3">
+                  <div className="flex flex-wrap items-baseline gap-2.5 border-b border-slate-800/80 pb-2">
+                    <span className="font-mono text-xs font-bold text-amber-400 tabular-nums">
+                      {entry.date}
+                    </span>
+                    <h3 className="text-sm font-bold text-slate-100">
+                      {entry.title}
+                    </h3>
+                  </div>
+
+                  <ul className="space-y-2.5">
+                    {entry.items.map((item, idx) => (
+                      <li
+                        key={`${entry.date}_${idx}`}
+                        className="bg-slate-950/80 border border-slate-800 rounded-lg p-3 flex items-start gap-3"
+                      >
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold whitespace-nowrap shrink-0 mt-0.5 ${TAG_BADGE_STYLES[item.tag]}`}
+                        >
+                          {item.tag}
+                        </span>
+                        <div className="text-xs leading-relaxed text-slate-300">
+                          <span className="font-semibold text-slate-100 mr-1.5">
+                            {item.target}：
+                          </span>
+                          <span>{item.detail}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-slate-800 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowChangelog(false)}
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-100 transition-colors cursor-pointer"
+              >
+                閉じる
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

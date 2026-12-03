@@ -222,7 +222,8 @@ function reduceCooldownsByOne(
 
 function triggerManaCycle(
   player: PlayerState,
-  skipSkillId?: string
+  skipSkillId?: string,
+  chance = 1
 ): { player: PlayerState; triggered: boolean } {
   const hasManaCycle = player.passiveSkills.some(
     (p) => p.passiveId === 'mana_cycle'
@@ -234,6 +235,9 @@ function triggerManaCycle(
     (s) => s.itemId !== skipSkillId && s.remainingCooldown > 0
   );
   if (!anyCooling) {
+    return { player, triggered: false };
+  }
+  if (chance < 1 && Math.random() >= chance) {
     return { player, triggered: false };
   }
   return {
@@ -283,15 +287,17 @@ function applyHealWithBlock(
   target: PlayerState,
   rawHeal: number
 ): { actualHeal: number; absorbed: number } {
-  if (rawHeal <= 0 || hasNoHealPassive(target)) {
+  const effectiveRawHeal =
+    target.healPenaltyTurns > 0 ? Math.round(rawHeal * 0.2) : rawHeal;
+  if (effectiveRawHeal <= 0 || hasNoHealPassive(target)) {
     return { actualHeal: 0, absorbed: 0 };
   }
   const absorbed =
-    target.healBlock > 0 ? Math.min(target.healBlock, rawHeal) : 0;
+    target.healBlock > 0 ? Math.min(target.healBlock, effectiveRawHeal) : 0;
   if (absorbed > 0) {
     target.healBlock -= absorbed;
   }
-  const remaining = rawHeal - absorbed;
+  const remaining = effectiveRawHeal - absorbed;
   const actualHeal = Math.min(
     remaining,
     Math.max(0, target.maxHp - target.hp)
@@ -322,7 +328,7 @@ export function processTurnStart(
   const updated = players.map((p) => {
     if (p.id !== actorId || !p.alive) return p;
 
-    const next: PlayerState = {
+    let next: PlayerState = {
       ...p,
       manaCycleUsedThisTurn: false,
       ironGuardTurns: Math.max(0, p.ironGuardTurns - 1),
@@ -331,6 +337,8 @@ export function processTurnStart(
       reflectBarrierTurns: Math.max(0, p.reflectBarrierTurns - 1),
       echoStanceTurns: Math.max(0, p.echoStanceTurns - 1),
       rallyTurns: Math.max(0, p.rallyTurns - 1),
+      guardianCoverTurns: Math.max(0, p.guardianCoverTurns - 1),
+      healPenaltyTurns: Math.max(0, p.healPenaltyTurns - 1),
       recklessTurns: Math.max(0, p.recklessTurns - 1),
       weakenTurns: Math.max(0, p.weakenTurns - 1),
       slowTurns: Math.max(0, p.slowTurns - 1),
@@ -375,6 +383,17 @@ export function processTurnStart(
       next.rallyDef = 0;
       logs.push(
         makeLog(round, `${next.name} の戦陣の鼓舞効果が切れた。`, 'buff', next)
+      );
+    }
+    if (next.guardianCoverTurns === 0 && p.guardianCoverTurns > 0) {
+      next.guardianCoverPct = 0;
+      logs.push(
+        makeLog(round, `${next.name} のガーディアンカバー効果が切れた。`, 'buff', next)
+      );
+    }
+    if (next.healPenaltyTurns === 0 && p.healPenaltyTurns > 0) {
+      logs.push(
+        makeLog(round, `${next.name} の回復低下デバフ（回復20%）が切れた。`, 'neutral', next)
       );
     }
     if (next.slowTurns === 0) {
@@ -434,6 +453,18 @@ export function processTurnStart(
                 next
               )
             );
+            const mc = triggerManaCycle(next, undefined, 0.5);
+            next = mc.player;
+            if (mc.triggered) {
+              logs.push(
+                makeLog(
+                  round,
+                  `${next.name} の魔力循環が発動し、待機中スキルのCTが1短縮された！`,
+                  'buff',
+                  next
+                )
+              );
+            }
           } else if (absorbed > 0) {
             feedbacks.push(makeFeedback(next.id, `阻害 -${absorbed}`, 'miss'));
             logs.push(
@@ -520,6 +551,18 @@ export function processTurnStart(
             next
           )
         );
+        const mc = triggerManaCycle(next, undefined, 0.5);
+        next = mc.player;
+        if (mc.triggered) {
+          logs.push(
+            makeLog(
+              round,
+              `${next.name} の魔力循環が発動し、待機中スキルのCTが1短縮された！`,
+              'buff',
+              next
+            )
+          );
+        }
       } else if (absorbed > 0) {
         feedbacks.push(makeFeedback(next.id, `阻害 -${absorbed}`, 'miss'));
         logs.push(
@@ -773,9 +816,11 @@ export function executeSkillAction(
     };
   }
 
-  // 自身または味方単体の回復・バフスキル（クロノリセットは自身専用）
+  // 自身または味方単体の回復・バフスキル（クロノリセット・ガーディアンカバーは自身専用）
   if (skill.targetType === 'self') {
-    const canTargetAlly = skill.effectTag !== 'chrono_reset';
+    const canTargetAlly =
+      skill.effectTag !== 'chrono_reset' &&
+      skill.effectTag !== 'guardian_cover';
     const targetRecipientIndex =
       canTargetAlly && resolvedTargetId !== null
         ? working.findIndex(
@@ -850,7 +895,7 @@ export function executeSkillAction(
         working[recipientIndex] = recipient;
         if (recipientIndex === actorIndex) actor = recipient;
         if (actualHeal > 0) {
-          const mc = triggerManaCycle(actor, skill.itemId);
+          const mc = triggerManaCycle(actor, skill.itemId, 0.5);
           actor = mc.player;
           if (mc.triggered) {
             logs.push(
@@ -1011,6 +1056,35 @@ export function executeSkillAction(
         working[recipientIndex] = recipient;
         if (recipientIndex === actorIndex) actor = recipient;
       }
+    } else if (skill.effectTag === 'guardian_cover') {
+      if (noBuff) {
+        feedbacks.push(makeFeedback(recipient.id, 'バフ無効', 'miss'));
+        logs.push(
+          makeLog(
+            round,
+            `${skillIntro} しかしバフ無効効果により発動しなかった！`,
+            'neutral',
+            actor
+          )
+        );
+      } else {
+        const coverPct = Math.min(100, Math.max(0, skill.acquiredValue));
+        recipient.guardianCoverTurns = 4;
+        recipient.guardianCoverPct = coverPct;
+        recipient.healPenaltyTurns = 4;
+        buffOccurred = true;
+        feedbacks.push(makeFeedback(recipient.id, `肩代${coverPct}%`, 'buff'));
+        logs.push(
+          makeLog(
+            round,
+            `${skillIntro} 4ターン 味方への単体攻撃を${coverPct}%の確率で肩代わり（回避無効）＋自身に回復低下デバフ（4T・回復20%）！`,
+            'buff',
+            actor
+          )
+        );
+        working[recipientIndex] = recipient;
+        if (recipientIndex === actorIndex) actor = recipient;
+      }
     } else if (skill.effectTag === 'chrono_reset') {
       const selfNoHeal = hasNoHealPassive(actor);
       const selfNoBuff = hasNoBuffPassive(actor);
@@ -1064,7 +1138,7 @@ export function executeSkillAction(
         )
       );
       if (actualHeal > 0) {
-        const mc = triggerManaCycle(actor, skill.itemId);
+        const mc = triggerManaCycle(actor, skill.itemId, 0.5);
         actor = mc.player;
       }
     } else if (skill.effectTag === 'vital_surge') {
@@ -1122,7 +1196,7 @@ export function executeSkillAction(
         working[recipientIndex] = recipient;
         if (recipientIndex === actorIndex) actor = recipient;
         if (actualHeal > 0) {
-          const mc = triggerManaCycle(actor, skill.itemId);
+          const mc = triggerManaCycle(actor, skill.itemId, 0.5);
           actor = mc.player;
           if (mc.triggered) {
             logs.push(
@@ -1216,7 +1290,7 @@ export function executeSkillAction(
       );
 
       if (anyActualHeal) {
-        const mc = triggerManaCycle(actor, skill.itemId);
+        const mc = triggerManaCycle(actor, skill.itemId, 0.5);
         actor = mc.player;
         if (mc.triggered) {
           logs.push(
@@ -1597,6 +1671,7 @@ export function executeSkillAction(
     if (target.defReduction > 0) count += 1;
     if (target.recklessTurns > 0) count += 1;
     if (target.healBlock > 0) count += 1;
+    if (target.healPenaltyTurns > 0) count += 1;
     return count;
   };
 
@@ -1607,17 +1682,55 @@ export function executeSkillAction(
     const tid = resolveTargetId();
     if (tid === null) break;
 
-    const tIndex = working.findIndex((p) => p.id === tid);
+    let tIndex = working.findIndex((p) => p.id === tid);
     if (tIndex === -1) continue;
     let defender = working[tIndex];
     if (!defender.alive) continue;
+
+    // ガーディアンカバー：他の味方への単体攻撃（ランダム命中含む）を確率で肩代わり（防御自己計算・回避無効）
+    let coveredByGuardian = false;
+    const isCoverableAttack =
+      skill.targetType === 'single' ||
+      skill.targetType === 'random_enemies' ||
+      skill.targetType === 'random_all';
+    if (isCoverableAttack) {
+      for (let gIdx = 0; gIdx < working.length; gIdx++) {
+        const guardian = working[gIdx];
+        if (
+          guardian.alive &&
+          guardian.id !== defender.id &&
+          guardian.id !== actor.id &&
+          areAllies(defender, guardian) &&
+          guardian.guardianCoverTurns > 0 &&
+          guardian.guardianCoverPct > 0 &&
+          Math.random() * 100 < Math.min(100, guardian.guardianCoverPct)
+        ) {
+          const originalDefenderName = defender.name;
+          tIndex = gIdx;
+          defender = guardian;
+          coveredByGuardian = true;
+          feedbacks.push(makeFeedback(defender.id, '肩代わり!', 'buff'));
+          logs.push(
+            makeLog(
+              round,
+              `${defender.name} が ${originalDefenderName} への攻撃を肩代わりした（回避無効）！`,
+              'buff',
+              defender
+            )
+          );
+          break;
+        }
+      }
+    }
+
     const isSelfHit = defender.id === actor.id;
     const isAllyHit = !isSelfHit && areAllies(actor, defender);
     let lastHitLanded = false;
     let preTargetRawBase = 0;
 
     chainAttemptCount += 1;
-    const avdChance = skill.sureHit ? 0 : getEffectiveAvd(defender);
+    const avdChance =
+      skill.sureHit || coveredByGuardian ? 0 : getEffectiveAvd(defender);
     const evaded = Math.random() * 100 < avdChance;
 
     if (evaded) {
@@ -2058,7 +2171,7 @@ export function executeSkillAction(
             actor
           )
         );
-        const mc = triggerManaCycle(actor, skill.itemId);
+        const mc = triggerManaCycle(actor, skill.itemId, 0.5);
         actor = mc.player;
         if (mc.triggered) {
           logs.push(
@@ -2162,6 +2275,21 @@ export function executeSkillAction(
         defender.rallyTurns = 0;
         defender.rallyPct = 0;
         defender.rallyDef = 0;
+      }
+      if (defender.guardianCoverTurns > 0) {
+        stolenNames.push('ガーディアンカバー');
+        if (!actorNoBuff) {
+          actor.guardianCoverTurns = Math.max(
+            actor.guardianCoverTurns,
+            defender.guardianCoverTurns
+          );
+          actor.guardianCoverPct = Math.max(
+            actor.guardianCoverPct,
+            defender.guardianCoverPct
+          );
+        }
+        defender.guardianCoverTurns = 0;
+        defender.guardianCoverPct = 0;
       }
       if (defender.reactiveArmorTurns > 0) {
         stolenNames.push('反動装甲');
@@ -2591,7 +2719,7 @@ export function executeSkillAction(
           actor
         )
       );
-      const mc = triggerManaCycle(actor, skill.itemId);
+      const mc = triggerManaCycle(actor, skill.itemId, 0.5);
       actor = mc.player;
       if (mc.triggered) {
         logs.push(
